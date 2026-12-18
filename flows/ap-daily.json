@@ -1,15 +1,114 @@
 {
+  "schema_version": 2,
   "name": "蓝色星原每日流程",
+  "description": "",
   "steps": [
-    {"task": "ap.start", "on_error": "stop"},
-    {"task": "ap.stamina"},
-    {"task": "ap.seeds"},
-    {"task": "ap.harvest"},
-    {"task": "ap.orders"},
-    {"task": "ap.rewards"},
-    {"task": "ap.production_loop"}
+    {
+      "id": "step_1_79cc4a",
+      "tool": "ok-ap",
+      "task": "ap.start",
+      "enabled": true,
+      "on_error": "stop",
+      "retry": 0,
+      "timeout_sec": 420,
+      "config_overrides": {}
+    },
+    {
+      "id": "step_2_4f9cff",
+      "tool": "ok-ap",
+      "task": "CommissionDailyTask",
+      "enabled": true,
+      "on_error": "continue",
+      "retry": 0,
+      "timeout_sec": 3600,
+      "config_overrides": {
+        "选择委托": "银光闪闪"
+      }
+    },
+    {
+      "id": "step_3_714bf5",
+      "tool": "ok-ap",
+      "task": "SeedShopTask",
+      "enabled": true,
+      "on_error": "continue",
+      "retry": 0,
+      "timeout_sec": 900,
+      "config_overrides": {}
+    },
+    {
+      "id": "step_4_2f3cbc",
+      "tool": "ok-ap",
+      "task": "ap.harvest_only",
+      "enabled": true,
+      "on_error": "continue",
+      "retry": 0,
+      "timeout_sec": 600,
+      "config_overrides": {}
+    },
+    {
+      "id": "step_5_51010a",
+      "tool": "ok-ap",
+      "task": "HomeOrderTask",
+      "enabled": true,
+      "on_error": "continue",
+      "retry": 0,
+      "timeout_sec": 600,
+      "config_overrides": {}
+    },
+    {
+      "id": "step_6_15bde6",
+      "tool": "ok-ap",
+      "task": "ClaimDailyTask",
+      "enabled": true,
+      "on_error": "continue",
+      "retry": 0,
+      "timeout_sec": 900,
+      "config_overrides": {}
+    },
+    {
+      "id": "step_7_2dd3d2",
+      "tool": "ok-ap",
+      "task": "HomeMillTask",
+      "enabled": true,
+      "on_error": "continue",
+      "retry": 0,
+      "timeout_sec": null,
+      "config_overrides": {
+        "先执行家园每日收菜": false,
+        "循环执行": true
+      }
+    },
+    {
+      "id": "n_mxsgtknj_wbs",
+      "tool": "ok-ap",
+      "task": "HomeInventoryTask",
+      "enabled": true,
+      "on_error": "continue",
+      "retry": 0,
+      "timeout_sec": 900,
+      "config_overrides": {}
+    },
+    {
+      "id": "n_mxsgttso_cg1",
+      "tool": "ok-ap",
+      "task": "CommissionDailyTask",
+      "enabled": true,
+      "on_error": "continue",
+      "retry": 0,
+      "timeout_sec": 3600,
+      "config_overrides": {}
+    }
   ],
   "finally": [
-    {"task": "ap.close"}
+    {
+      "id": "finally_1_d18a8b",
+      "tool": "ok-ap",
+      "task": "ap.close",
+      "enabled": true,
+      "on_error": "continue",
+      "retry": 0,
+      "timeout_sec": 60,
+      "config_overrides": {}
+    }
   ]
 }
