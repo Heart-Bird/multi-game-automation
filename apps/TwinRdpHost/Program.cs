@@ -54,7 +54,10 @@ namespace TwinRdpHost
                 {
                     string stateFile = GetArg(args, "--state-file");
                     string stopFile = GetArg(args, "--stop-file");
-                    return RunOnPrivateDesktop(stateFile, stopFile);
+                    string desktop = (GetArg(args, "--desktop") ?? "default").ToLowerInvariant();
+                    if (desktop == "private")
+                        return RunOnPrivateDesktop(stateFile, stopFile);
+                    return RunOnCurrentDesktop(stateFile, stopFile);
                 }
                 return 2;
             }
@@ -114,6 +117,32 @@ namespace TwinRdpHost
             return exitCode;
         }
 
+        private static int RunOnCurrentDesktop(string stateFile, string stopFile)
+        {
+            try
+            {
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                var form = new HiddenRdpForm(stateFile, stopFile)
+                {
+                    StartPosition = FormStartPosition.Manual,
+                    Location = new Point(0, 0),
+                    Size = new Size(1, 1),
+                    Opacity = 0,
+                    ShowInTaskbar = false,
+                };
+                Application.Run(form);
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                WriteState(stateFile, "error", null, ex.Message);
+                WriteDiagnostic(stateFile, "current desktop error: " + ex);
+                Console.Error.WriteLine(ex.ToString());
+                return 1;
+            }
+        }
+
         internal static void WriteDiagnostic(string path, string message)
         {
             try
@@ -168,6 +197,11 @@ namespace TwinRdpHost
         private RemoteDesktopView view;
         private bool connectedReported;
 
+        protected override bool ShowWithoutActivation
+        {
+            get { return true; }
+        }
+
         internal HiddenRdpForm(string stateFile, string stopFile)
         {
             this.stateFile = stateFile;
@@ -190,7 +224,7 @@ namespace TwinRdpHost
                 Program.WriteDiagnostic(stateFile, "OnShown start");
                 WindowsChildSession.RequireEnabled();
                 Program.WriteDiagnostic(stateFile, "child sessions enabled");
-                Program.WriteState(stateFile, "connecting", WindowsChildSession.Read(), "正在私有桌面连接本机子会话...");
+                Program.WriteState(stateFile, "connecting", WindowsChildSession.Read(), "正在连接本机子会话...");
                 Program.WriteDiagnostic(stateFile, "creating RemoteDesktopView");
                 RemoteDesktopView.Trace = message => Program.WriteDiagnostic(stateFile, "RDP: " + message);
                 view = new RemoteDesktopView(OnDisconnected);
@@ -199,6 +233,10 @@ namespace TwinRdpHost
                 Program.WriteDiagnostic(stateFile, "calling Connect");
                 view.Connect();
                 Program.WriteDiagnostic(stateFile, "Connect returned");
+                // The RDP ActiveX connection is all this host needs; keep it
+                // alive in the message loop without leaving an invisible
+                // window over the interactive desktop.
+                Hide();
                 timer.Start();
             }
             catch (Exception ex)
