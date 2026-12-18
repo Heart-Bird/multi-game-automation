@@ -112,6 +112,7 @@ def _install_cardgame_policy():
       run.
     """
     from src.cardgame import runner as cg
+    import re
 
     if getattr(cg.CardGameRunner, "_mga_policy_installed", False):
         return
@@ -142,7 +143,75 @@ def _install_cardgame_policy():
             return None
         return original_body(self, state)
 
+    def patched_pilot_run(self):
+        """Play a match, including continuing a resumed Scarlet Finale run.
+
+        Upstream stops the pilot whenever the OCR text contains "红藤尽头",
+        which also happens during the bonus 15/24-24/24 rounds (the label is
+        part of the round UI).  Keep the safety stops for real settlement,
+        reward and refill pages, but do not mistake those bonus rounds for a
+        settlement page.
+        """
+        st = self.st
+        idle = self.session.now()
+        t = ""
+        while self.session.now() - idle < self.pilot_idle_timeout:
+            ls = self._look()
+            t = cg._text(ls)
+            if "购买铁币" in t or "补充" in t or "行程不足" in t:
+                cancel = next(
+                    (line for line in ls if str(line.get("t", "")).strip() == "取消"),
+                    None,
+                )
+                if cancel:
+                    self._click(cancel["cx"], cancel["cy"])
+                self._log("停止，补充提示")
+                return "idle"
+            if any(
+                word in t
+                for word in ("竞秘失败", "领取奖励", "重新挑战", "结算")
+            ):
+                self._log("停止，结算", t[:250])
+                return "idle"
+            if "桌边服务" in t and "下一回合" in t:
+                if not self._shop(ls):
+                    return "idle"
+                self._click(*cg.SHOP_NEXT, 1.3)
+            elif "回合开始" in t and "对手得分" in t:
+                match = re.search(r"回合(\d+/\d+)", t)
+                if match:
+                    st["banner"] = match[1]
+                self._click(960, 300, 0.9)
+            elif "剩余出牌次数" in t or (
+                "胜利奖励" in t and "秘密线索" in t
+            ):
+                for knower in st.get("knowers", []):
+                    if (
+                        knower.get("name") == "苦修"
+                        and st.get("disc", 0) >= 3
+                    ):
+                        knower["mult"] = round(
+                            knower.get("mult", 1) + 0.3, 2,
+                        )
+                self._save_state()
+                self._log("胜利", st.get("cur_round"))
+                self._click(960, 250, 1.0)
+            elif (
+                ("出牌" in t or "弃牌" in t)
+                and ("对方" in t or "火漆" in t)
+                and "回合" in t
+            ):
+                status, _ = self._status(ls)
+                self._pilot_hand(ls, status)
+            else:
+                self._sleep(0.55)
+                continue
+            idle = self.session.now()
+        self._log("停止，无法确认界面", t[:300])
+        return "idle"
+
     cg.CardGameRunner._campaign_body = patched_campaign_body
+    cg.CardGameRunner._pilot_run = patched_pilot_run
     cg.CardGameRunner._mga_policy_installed = True
 
 
