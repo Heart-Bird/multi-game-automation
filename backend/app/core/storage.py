@@ -96,6 +96,8 @@ class Storage:
         result = dict(DEFAULT_SETTINGS)
         with self._lock, self._conn() as conn:
             for row in conn.execute("SELECT key, value FROM settings"):
+                if str(row["key"]).startswith("_"):
+                    continue
                 try:
                     result[row["key"]] = json.loads(row["value"])
                 except json.JSONDecodeError:
@@ -105,12 +107,41 @@ class Storage:
     def update_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
         with self._lock, self._conn() as conn:
             for k, v in patch.items():
+                if str(k).startswith("_"):
+                    continue
                 conn.execute(
                     "INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                     (k, json.dumps(v, ensure_ascii=False)),
                 )
             conn.commit()
         return self.get_settings()
+
+    def get_flow_order(self) -> list[str]:
+        with self._lock, self._conn() as conn:
+            row = conn.execute("SELECT value FROM settings WHERE key='_flow_order'").fetchone()
+            if not row:
+                return []
+            try:
+                data = json.loads(row["value"])
+                return [str(x) for x in data] if isinstance(data, list) else []
+            except json.JSONDecodeError:
+                return []
+
+    def set_flow_order(self, ids: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        seen: set[str] = set()
+        for fid in ids:
+            s = str(fid).strip()
+            if s and s not in seen:
+                seen.add(s)
+                cleaned.append(s)
+        with self._lock, self._conn() as conn:
+            conn.execute(
+                "INSERT INTO settings(key, value) VALUES('_flow_order', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (json.dumps(cleaned, ensure_ascii=False),),
+            )
+            conn.commit()
+        return cleaned
 
     # ---------- Runs ----------
     def create_run(

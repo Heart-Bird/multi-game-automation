@@ -53,6 +53,8 @@ export const api = {
 
   // Flows
   listFlows: () => req<FlowDoc[]>('/api/v1/flows'),
+  reorderFlows: (ids: string[]) =>
+    req<FlowDoc[]>('/api/v1/flows/order', { method: 'PUT', body: JSON.stringify({ ids }) }),
   getFlow: (id: string) => req<FlowDoc>(`/api/v1/flows/${encodeURIComponent(id)}`),
   createFlow: (payload: Partial<FlowDoc>) =>
     req<FlowDoc>('/api/v1/flows', { method: 'POST', body: JSON.stringify(payload) }),

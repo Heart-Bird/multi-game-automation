@@ -1,19 +1,49 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import {
-  ArrowDown,
-  ArrowUp,
+  closestCenter,
+  defaultDropAnimationSideEffects,
+  DndContext,
+  DragEndEvent,
+  DragOverEvent,
+  DragOverlay,
+  DragStartEvent,
+  DropAnimation,
+  KeyboardSensor,
+  MouseSensor,
+  TouchSensor,
+  useDroppable,
+  useSensor,
+  useSensors,
+} from '@dnd-kit/core'
+import { arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import {
   Copy,
-  Layers,
+  Flag,
   Play,
   Plus,
+  Rocket,
   Save,
-  SlidersHorizontal,
+  ShieldCheck,
+  Sparkles,
   Trash2,
 } from 'lucide-react'
 import { api } from '../api'
-import { NodeConfigDrawer } from '../components/NodeConfigDrawer'
+import { FlowSelector } from '../components/FlowSelector'
+import { NodeConfigPanel } from '../components/NodeConfigPanel'
+import { NodeLibraryContent } from '../components/NodeLibraryContent'
 import { NodeLibraryModal } from '../components/NodeLibraryModal'
+import { FlowNodeCardView, SortableFlowNode } from '../components/SortableFlowNode'
 import type { CatalogResponse, FlowDoc, FlowStep, NodeTemplate } from '../types'
+
+const nodeDropAnimation: DropAnimation = {
+  duration: 180,
+  easing: 'cubic-bezier(0.2, 0, 0, 1)',
+  sideEffects: defaultDropAnimationSideEffects({
+    styles: {
+      active: { opacity: '0.25' },
+    },
+  }),
+}
 
 interface Props {
   flows: FlowDoc[]
@@ -21,34 +51,27 @@ interface Props {
   catalog: CatalogResponse | null
   activeRunId: string | null
   onFlowsChanged: () => Promise<void>
+  onReorderFlows: (ids: string[]) => void
   onRunStarted: () => void
   onToast: (msg: string, isErr?: boolean) => void
 }
 
-function summarizeOverrides(step: FlowStep, template: NodeTemplate | null): string[] {
-  const tags: string[] = []
-  const ov = step.config_overrides || {}
-  const keys = Object.keys(ov)
-  if (!keys.length) return tags
-
-  // Special friendly summary for HomeMillTask (show enabled products)
-  if (step.task === 'HomeMillTask') {
-    const merged = { ...(template?.saved_config || {}), ...ov }
-    const enabledProds = Object.entries(merged)
-      .filter(([k, v]) => k.startsWith('生产·') && v === true)
-      .map(([k]) => k.replace('生产·', ''))
-    if (enabledProds.length) tags.push(`磨粉：${enabledProds.slice(0, 3).join('/')}${enabledProds.length > 3 ? ` 等${enabledProds.length}种` : ''}`)
-    if (merged['循环执行']) tags.push('循环磨完')
-    return tags
-  }
-
-  for (const [k, v] of Object.entries(ov).slice(0, 3)) {
-    if (typeof v === 'boolean') tags.push(`${k}: ${v ? '开' : '关'}`)
-    else if (Array.isArray(v)) tags.push(`${k}: ${v.length}项`)
-    else tags.push(`${k}: ${String(v)}`)
-  }
-  if (keys.length > 3) tags.push(`+${keys.length - 3}项`)
-  return tags
+const DroppableZone: React.FC<{ id: string; children: React.ReactNode; className?: string }> = ({
+  id,
+  children,
+  className,
+}) => {
+  const { setNodeRef, isOver } = useDroppable({ id })
+  return (
+    <div
+      ref={setNodeRef}
+      className={`${className || ''} transition-colors ${
+        isOver ? 'ring-2 ring-indigo-400/60 bg-indigo-50/40 dark:bg-indigo-950/20' : ''
+      }`}
+    >
+      {children}
+    </div>
+  )
 }
 
 export const FlowsPage: React.FC<Props> = ({
@@ -57,15 +80,25 @@ export const FlowsPage: React.FC<Props> = ({
   catalog,
   activeRunId,
   onFlowsChanged,
+  onReorderFlows,
   onRunStarted,
   onToast,
 }) => {
-  const [selectedId, setSelectedId] = useState(initialFlowId)
+  const [selectedId, setSelectedId] = useState<string | null>(initialFlowId)
   const [editedFlow, setEditedFlow] = useState<FlowDoc | null>(null)
   const [saving, setSaving] = useState(false)
 
-  const [libraryPhase, setLibraryPhase] = useState<'steps' | 'finally' | null>(null)
-  const [editingRef, setEditingRef] = useState<{ phase: 'steps' | 'finally'; index: number } | null>(null)
+  // Modal state for mobile or inline "+" insertion at exact index
+  const [insertTarget, setInsertTarget] = useState<{ phase: 'steps' | 'finally'; index: number | null } | null>(null)
+  const [selectedStepId, setSelectedStepId] = useState<string | null>(null)
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
+  const [activeDragId, setActiveDragId] = useState<string | null>(null)
+
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 120, tolerance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  )
 
   const nodeMap = useMemo(() => {
     const m = new Map<string, NodeTemplate>()
@@ -76,29 +109,139 @@ export const FlowsPage: React.FC<Props> = ({
     return m
   }, [catalog])
 
+  useEffect(() => {
+    if (initialFlowId && flows.some((f) => f.id === initialFlowId)) {
+      setSelectedId(initialFlowId)
+      setEditedFlow(null)
+      setMobileDrawerOpen(false)
+    }
+  }, [initialFlowId, flows])
+
   const selectedFlow = flows.find((flow) => flow.id === selectedId) ?? flows[0] ?? null
   const draft = editedFlow ?? selectedFlow
   const isNew = draft?.id === ''
+  const dirty = editedFlow !== null
   const canSave = !!draft?.name.trim() && (draft.steps.length > 0 || draft.finally.length > 0)
+
+  // Keep desktop inspector populated when switching flows
+  useEffect(() => {
+    if (!draft) {
+      setSelectedStepId(null)
+      return
+    }
+    const exists =
+      selectedStepId &&
+      (draft.steps.some((s) => s.id === selectedStepId) || draft.finally.some((s) => s.id === selectedStepId))
+    if (!exists) {
+      setSelectedStepId(draft.steps[0]?.id || draft.finally[0]?.id || null)
+    }
+  }, [draft?.id])
 
   const selectFlow = (id: string | null) => {
     setSelectedId(id)
     setEditedFlow(null)
-    setLibraryPhase(null)
-    setEditingRef(null)
+    setInsertTarget(null)
+    setMobileDrawerOpen(false)
+    const target = flows.find((f) => f.id === id) ?? flows[0] ?? null
+    setSelectedStepId(target?.steps[0]?.id || target?.finally[0]?.id || null)
   }
 
   const handleCreateBlank = () => {
     setEditedFlow({ id: '', name: '', description: '', steps: [], finally: [] })
-    setLibraryPhase(null)
-    setEditingRef(null)
+    setInsertTarget(null)
+    setSelectedStepId(null)
+    setMobileDrawerOpen(false)
   }
 
   const patchDraft = (updater: (prev: FlowDoc) => FlowDoc) => {
     setEditedFlow((prev) => {
-      const current = prev ?? selectedFlow
+      const current = prev ?? (selectedFlow ? (JSON.parse(JSON.stringify(selectedFlow)) as FlowDoc) : null)
       return current ? updater(current) : null
     })
+  }
+
+  const findContainer = (id: string, doc: FlowDoc): 'steps' | 'finally' | null => {
+    if (id === 'zone-steps') return 'steps'
+    if (id === 'zone-finally') return 'finally'
+    if (doc.steps.some((s) => s.id === id)) return 'steps'
+    if (doc.finally.some((s) => s.id === id)) return 'finally'
+    return null
+  }
+
+  const handleDragStart = (event: DragStartEvent) => {
+    setActiveDragId(String(event.active.id))
+  }
+
+  const handleDragOver = (event: DragOverEvent) => {
+    const { active, over } = event
+    if (!over || !draft) return
+    const activeId = String(active.id)
+    const overId = String(over.id)
+    const activePhase = findContainer(activeId, draft)
+    const overPhase = findContainer(overId, draft)
+    if (!activePhase || !overPhase || activePhase === overPhase) return
+
+    patchDraft((prev) => {
+      const srcList = [...prev[activePhase]]
+      const dstList = [...prev[overPhase]]
+      const srcIdx = srcList.findIndex((s) => s.id === activeId)
+      if (srcIdx < 0) return prev
+      const [moved] = srcList.splice(srcIdx, 1)
+      const normalized = overPhase === 'finally' ? { ...moved, on_error: 'continue' as const } : moved
+      const overIdx = dstList.findIndex((s) => s.id === overId)
+      if (overIdx >= 0) {
+        dstList.splice(overIdx, 0, normalized)
+      } else {
+        dstList.push(normalized)
+      }
+      return { ...prev, [activePhase]: srcList, [overPhase]: dstList }
+    })
+  }
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event
+    setActiveDragId(null)
+    if (!over || !draft) return
+    const activeId = String(active.id)
+    const overId = String(over.id)
+    if (activeId === overId) return
+
+    const activePhase = findContainer(activeId, draft)
+    const overPhase = findContainer(overId, draft)
+    if (!activePhase || !overPhase || activePhase !== overPhase) return
+
+    patchDraft((prev) => {
+      const list = prev[activePhase]
+      const oldIdx = list.findIndex((s) => s.id === activeId)
+      const newIdx = list.findIndex((s) => s.id === overId)
+      if (oldIdx < 0 || newIdx < 0) return prev
+      return { ...prev, [activePhase]: arrayMove(list, oldIdx, newIdx) }
+    })
+  }
+
+  const insertNodeAt = (node: NodeTemplate, phase: 'steps' | 'finally', atIndex: number | null) => {
+    if (!draft) return
+    const newStep: FlowStep = {
+      id: `n_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+      tool: node.tool_id,
+      task: node.task_key,
+      title: node.title,
+      enabled: true,
+      on_error:
+        phase === 'steps' && node.category === 'lifecycle' && node.task_key.endsWith('.start') ? 'stop' : 'continue',
+      retry: 0,
+      timeout_sec: node.default_timeout_sec,
+      config_overrides: {},
+    }
+    patchDraft((prev) => {
+      const arr = [...prev[phase]]
+      if (atIndex === null || atIndex >= arr.length) arr.push(newStep)
+      else arr.splice(Math.max(0, atIndex), 0, newStep)
+      return { ...prev, [phase]: arr }
+    })
+    setSelectedStepId(newStep.id)
+    setInsertTarget(null)
+    onToast(`已添加「${node.title}」`)
   }
 
   const handleSave = async () => {
@@ -142,7 +285,6 @@ export const FlowsPage: React.FC<Props> = ({
           { id: 's10', tool: 'ok-ap', task: 'ap.harvest_only', enabled: true, on_error: 'continue', retry: 0, timeout_sec: 600, config_overrides: {} },
           { id: 's11', tool: 'ok-ap', task: 'HomeOrderTask', enabled: true, on_error: 'continue', retry: 0, timeout_sec: 600, config_overrides: {} },
           { id: 's12', tool: 'ok-ap', task: 'ClaimDailyTask', enabled: true, on_error: 'continue', retry: 0, timeout_sec: 600, config_overrides: {} },
-          { id: 's13', tool: 'ok-ap', task: 'HomeMillTask', enabled: true, on_error: 'continue', retry: 2, timeout_sec: null, config_overrides: { 先执行家园每日收菜: false, 循环执行: true } },
         ],
         finally: [
           { id: 'f1', tool: 'ok-nte', task: 'nte.close', enabled: true, on_error: 'continue', retry: 0, timeout_sec: 60, config_overrides: {} },
@@ -151,13 +293,13 @@ export const FlowsPage: React.FC<Props> = ({
       })
       await onFlowsChanged()
       selectFlow(created.id)
-      onToast('已创建「双游连肝」模板 Flow')
+      onToast('已新建「双游连肝」流程模板')
     } catch (err: any) {
       onToast(err.message || '创建失败', true)
     }
   }
 
-  const handleDuplicate = async () => {
+  const handleDuplicateFlow = async () => {
     if (!draft) return
     try {
       const created = await api.createFlow({
@@ -168,63 +310,23 @@ export const FlowsPage: React.FC<Props> = ({
       })
       await onFlowsChanged()
       selectFlow(created.id)
-      onToast('已复制新 Flow')
+      onToast('已复制流程')
     } catch (err: any) {
       onToast(err.message || '复制失败', true)
     }
   }
 
-  const handleDelete = async () => {
+  const handleDeleteFlow = async () => {
     if (!draft?.id) return
-    if (!window.confirm(`确定删除 Flow「${draft.name}」吗？`)) return
+    if (!window.confirm(`确定删除流程「${draft.name}」吗？`)) return
     try {
       await api.deleteFlow(draft.id)
       await onFlowsChanged()
       selectFlow(null)
-      onToast('已删除 Flow')
+      onToast('已删除流程')
     } catch (err: any) {
       onToast(err.message || '删除失败', true)
     }
-  }
-
-  const handlePickNode = (node: NodeTemplate) => {
-    if (!draft || !libraryPhase) return
-    const newStep: FlowStep = {
-      id: `n_${Date.now().toString(36)}`,
-      tool: node.tool_id,
-      task: node.task_key,
-      title: node.title,
-      enabled: true,
-      on_error: node.category === 'lifecycle' && node.task_key.endsWith('.start') ? 'stop' : 'continue',
-      retry: 0,
-      timeout_sec: node.default_timeout_sec,
-      config_overrides: {},
-    }
-    const target = libraryPhase
-    patchDraft((prev) => ({
-      ...prev,
-      [target]: [...prev[target], newStep],
-    }))
-    setLibraryPhase(null)
-    onToast(`已添加节点「${node.title}」`)
-  }
-
-  const moveStep = (phase: 'steps' | 'finally', idx: number, delta: number) => {
-    patchDraft((prev) => {
-      const arr = [...prev[phase]]
-      const nextIdx = idx + delta
-      if (nextIdx < 0 || nextIdx >= arr.length) return prev
-      const [item] = arr.splice(idx, 1)
-      arr.splice(nextIdx, 0, item)
-      return { ...prev, [phase]: arr }
-    })
-  }
-
-  const removeStep = (phase: 'steps' | 'finally', idx: number) => {
-    patchDraft((prev) => ({
-      ...prev,
-      [phase]: prev[phase].filter((_, i) => i !== idx),
-    }))
   }
 
   const handleRunCurrent = async () => {
@@ -242,7 +344,7 @@ export const FlowsPage: React.FC<Props> = ({
   const handleRunSingle = async (step: FlowStep) => {
     try {
       await api.startRun({ single_step: step })
-      setEditingRef(null)
+      setMobileDrawerOpen(false)
       onToast(`开始单节点试跑：${step.title || step.task}`)
       onRunStarted()
     } catch (err: any) {
@@ -250,324 +352,344 @@ export const FlowsPage: React.FC<Props> = ({
     }
   }
 
-  const editingStep =
-    draft && editingRef ? draft[editingRef.phase][editingRef.index] || null : null
-  const editingTemplate = editingStep
-    ? nodeMap.get(`${editingStep.tool}:${editingStep.task}`) || nodeMap.get(editingStep.task) || null
+  // Locate currently selected step across both phases
+  const selectedLocator = useMemo(() => {
+    if (!draft || !selectedStepId) return null
+    const si = draft.steps.findIndex((s) => s.id === selectedStepId)
+    if (si >= 0) return { phase: 'steps' as const, index: si, step: draft.steps[si] }
+    const fi = draft.finally.findIndex((s) => s.id === selectedStepId)
+    if (fi >= 0) return { phase: 'finally' as const, index: fi, step: draft.finally[fi] }
+    return null
+  }, [draft, selectedStepId])
+
+  const selectedTemplate = selectedLocator
+    ? nodeMap.get(`${selectedLocator.step.tool}:${selectedLocator.step.task}`) ||
+      nodeMap.get(selectedLocator.step.task) ||
+      null
     : null
 
-  const renderPhaseList = (phase: 'steps' | 'finally', heading: string, hint: string) => {
+  const activeDragLocator = useMemo(() => {
+    if (!draft || !activeDragId) return null
+    const si = draft.steps.findIndex((s) => s.id === activeDragId)
+    if (si >= 0) return { phase: 'steps' as const, index: si, step: draft.steps[si] }
+    const fi = draft.finally.findIndex((s) => s.id === activeDragId)
+    if (fi >= 0) return { phase: 'finally' as const, index: fi, step: draft.finally[fi] }
+    return null
+  }, [draft, activeDragId])
+
+  const renderPhasePipeline = (phase: 'steps' | 'finally') => {
     if (!draft) return null
     const list = draft[phase]
+    const isFinally = phase === 'finally'
+
     return (
-      <div className="space-y-2.5">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-sm font-semibold text-slate-200">{heading}</h3>
-            <p className="text-[11px] text-slate-500">{hint}</p>
+      <DroppableZone
+        id={`zone-${phase}`}
+        className="rounded-3xl border border-slate-200/70 bg-white/60 p-3.5 shadow-sm backdrop-blur-sm dark:border-slate-800/80 dark:bg-slate-900/40 sm:p-5"
+      >
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span
+              className={`flex h-7 w-7 items-center justify-center rounded-xl ${
+                isFinally
+                  ? 'bg-amber-100 text-amber-600 dark:bg-amber-500/20 dark:text-amber-300'
+                  : 'bg-indigo-100 text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-300'
+              }`}
+            >
+              {isFinally ? <ShieldCheck className="h-4 w-4" /> : <Rocket className="h-4 w-4" />}
+            </span>
+            <div>
+              <h3 className="text-sm font-bold text-slate-800 dark:text-white">
+                {isFinally ? '结束收尾' : '执行步骤'}
+              </h3>
+              <p className="text-[11px] text-slate-400">
+                {isFinally ? '流程结束后自动执行' : '按顺序依次执行，可拖动排序'}
+              </p>
+            </div>
           </div>
           <button
-            onClick={() => setLibraryPhase(phase)}
-            className="flex items-center gap-1 rounded-xl bg-indigo-600/90 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
+            type="button"
+            onClick={() => setInsertTarget({ phase, index: null })}
+            className="flex shrink-0 items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition-all hover:bg-indigo-500 active:scale-95"
           >
             <Plus className="h-3.5 w-3.5" />
-            添加节点
+            添加
           </button>
         </div>
 
-        {list.length === 0 ? (
-          <button
-            onClick={() => setLibraryPhase(phase)}
-            className="w-full rounded-2xl border border-dashed border-slate-800 py-6 text-center text-xs text-slate-500 hover:border-indigo-500/50 hover:text-indigo-300"
-          >
-            点击添加节点到此阶段
-          </button>
-        ) : (
-          <div className="space-y-2">
-            {list.map((step, idx) => {
-              const tpl = nodeMap.get(`${step.tool}:${step.task}`) || nodeMap.get(step.task) || null
-              const tags = summarizeOverrides(step, tpl)
-              const toolColor =
-                step.tool === 'ok-nte'
-                  ? 'border-l-indigo-500'
-                  : step.tool === 'ok-ap'
-                    ? 'border-l-sky-500'
-                    : step.tool === 'ok-spa'
-                      ? 'border-l-amber-500'
-                    : 'border-l-slate-500'
-              const toolBadge =
-                step.tool === 'ok-nte'
-                  ? 'bg-indigo-500/20 text-indigo-300'
-                  : step.tool === 'ok-ap'
-                    ? 'bg-sky-500/20 text-sky-300'
-                    : step.tool === 'ok-spa'
-                      ? 'bg-amber-500/20 text-amber-300'
-                    : 'bg-slate-700 text-slate-300'
-
-              return (
-                <div
-                  key={step.id}
-                  className={`rounded-2xl border border-slate-800 border-l-4 ${toolColor} bg-surface-900 transition-opacity ${
-                    step.enabled ? '' : 'opacity-50'
-                  }`}
-                >
-                  <div className="flex items-start gap-2.5 p-3">
-                    {/* Index & Order arrows */}
-                    <div className="flex flex-col items-center gap-1 pt-0.5">
-                      <button
-                        disabled={idx === 0}
-                        onClick={() => moveStep(phase, idx, -1)}
-                        className="rounded bg-surface-950 p-1 text-slate-400 hover:text-white disabled:opacity-25"
-                        title="上移"
-                      >
-                        <ArrowUp className="h-3.5 w-3.5" />
-                      </button>
-                      <span className="font-mono text-[10px] text-slate-500">{idx + 1}</span>
-                      <button
-                        disabled={idx === list.length - 1}
-                        onClick={() => moveStep(phase, idx, 1)}
-                        className="rounded bg-surface-950 p-1 text-slate-400 hover:text-white disabled:opacity-25"
-                        title="下移"
-                      >
-                        <ArrowDown className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-
-                    {/* Main clickable area -> open config drawer */}
-                    <button
-                      type="button"
-                      onClick={() => setEditingRef({ phase, index: idx })}
-                      className="min-w-0 flex-1 text-left"
-                    >
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${toolBadge}`}>
-                          {step.tool === 'ok-nte'
-                            ? '异环'
-                            : step.tool === 'ok-ap'
-                              ? '蓝原'
-                              : step.tool === 'ok-spa'
-                                ? '白银'
-                                : '通用'}
-                        </span>
-                        <span className="text-sm font-semibold text-white">
-                          {tpl?.title || (step.title !== step.task && step.title) || "当前版本不可用的任务"}
-                        </span>
-                        {step.on_error === 'stop' && phase === 'steps' && (
-                          <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] text-rose-300">
-                            失败中止
-                          </span>
-                        )}
-                        {step.retry > 0 && (
-                          <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">
-                            重试 {step.retry}次
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                        {tags.length > 0 ? (
-                          tags.map((t, i) => (
-                            <span
-                              key={i}
-                              className="rounded-md border border-indigo-500/30 bg-indigo-950/40 px-2 py-0.5 text-[11px] text-indigo-200"
-                            >
-                              {t}
-                            </span>
-                          ))
-                        ) : (
-                          <span className="text-[11px] text-slate-500">
-                            {tpl?.fields?.length
-                              ? `点击编辑 ${tpl.fields.length} 项配置（当前沿用工具默认）`
-                              : tpl?.description || (!tpl ? "当前版本不可用" : "")}
-                          </span>
-                        )}
-                      </div>
-                    </button>
-
-                    {/* Right actions: toggle + config icon + delete */}
-                    <div className="flex flex-col items-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          patchDraft((prev) => {
-                            const arr = [...prev[phase]]
-                            arr[idx] = { ...arr[idx], enabled: !arr[idx].enabled }
-                            return { ...prev, [phase]: arr }
-                          })
-                        }
-                        className={`relative inline-flex h-6 w-10 items-center rounded-full transition-colors ${
-                          step.enabled ? 'bg-indigo-500' : 'bg-slate-700'
-                        }`}
-                      >
-                        <span
-                          className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                            step.enabled ? 'translate-x-5' : 'translate-x-1'
-                          }`}
-                        />
-                      </button>
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => setEditingRef({ phase, index: idx })}
-                          className="rounded-lg bg-slate-800 p-1.5 text-slate-300 hover:bg-indigo-500 hover:text-white"
-                          title="编辑配置"
-                        >
-                          <SlidersHorizontal className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          onClick={() => removeStep(phase, idx)}
-                          className="rounded-lg bg-slate-800 p-1.5 text-slate-400 hover:bg-rose-600 hover:text-white"
-                          title="移除节点"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        )}
-      </div>
+        <SortableContext items={list.map((s) => s.id)} strategy={verticalListSortingStrategy}>
+          {list.length === 0 ? (
+            <button
+              type="button"
+              onClick={() => setInsertTarget({ phase, index: 0 })}
+              className="flex w-full flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-slate-200 py-8 text-xs text-slate-400 transition-colors hover:border-indigo-300 hover:bg-indigo-50/40 hover:text-indigo-600 dark:border-slate-700 dark:hover:border-indigo-500/50"
+            >
+              <Plus className="h-5 w-5" />
+              <span>拖拽节点到此处，或点击添加节点</span>
+            </button>
+          ) : (
+            <div className="mx-auto max-w-2xl">
+              {list.map((step, idx) => {
+                const tpl = nodeMap.get(`${step.tool}:${step.task}`) || nodeMap.get(step.task) || null
+                return (
+                  <SortableFlowNode
+                    key={step.id}
+                    step={step}
+                    index={idx}
+                    phase={phase}
+                    template={tpl}
+                    selected={selectedStepId === step.id}
+                    isAnyDragging={activeDragId !== null}
+                    onSelect={() => {
+                      setSelectedStepId(step.id)
+                      setMobileDrawerOpen(true)
+                    }}
+                    onToggleEnabled={() =>
+                      patchDraft((prev) => {
+                        const arr = [...prev[phase]]
+                        arr[idx] = { ...arr[idx], enabled: !arr[idx].enabled }
+                        return { ...prev, [phase]: arr }
+                      })
+                    }
+                    onDuplicate={() => {
+                      const cloned: FlowStep = {
+                        ...JSON.parse(JSON.stringify(step)),
+                        id: `n_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+                      }
+                      patchDraft((prev) => {
+                        const arr = [...prev[phase]]
+                        arr.splice(idx + 1, 0, cloned)
+                        return { ...prev, [phase]: arr }
+                      })
+                      setSelectedStepId(cloned.id)
+                      onToast('已复制步骤')
+                    }}
+                    onRemove={() => {
+                      patchDraft((prev) => ({
+                        ...prev,
+                        [phase]: prev[phase].filter((s) => s.id !== step.id),
+                      }))
+                      if (selectedStepId === step.id) setSelectedStepId(null)
+                    }}
+                    onInsertAfter={() => setInsertTarget({ phase, index: idx + 1 })}
+                  />
+                )
+              })}
+              <div className="flex justify-center">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-3 py-1 text-[11px] font-medium text-slate-400 shadow-sm dark:border-slate-700 dark:bg-slate-900">
+                  <Flag className="h-3 w-3 text-emerald-500" />
+                  {isFinally ? '流程结束' : '进入结束收尾'}
+                </span>
+              </div>
+            </div>
+          )}
+        </SortableContext>
+      </DroppableZone>
     )
   }
 
   return (
     <fieldset disabled={saving} className="min-w-0 space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          onClick={handleCreateBlank}
-          className="flex items-center gap-1 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          新建配置
-        </button>
-        <button
-          onClick={handleCreateDualTemplate}
-          className="flex items-center gap-1 rounded-xl border border-dashed border-indigo-500/50 bg-indigo-950/20 px-3 py-2 text-xs font-medium text-indigo-300 hover:bg-indigo-950/40"
-        >
-          <Layers className="h-3.5 w-3.5" />
-          双游连肝模板
-        </button>
-      </div>
-
-      <div className="flex items-center gap-2 overflow-x-auto">
-        {flows.map((f) => (
-          <button
-            key={f.id}
-            onClick={() => selectFlow(f.id)}
-            className={`shrink-0 rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors ${
-              draft?.id === f.id
-                ? 'border-indigo-400 bg-indigo-500/20 text-white'
-                : 'border-slate-800 bg-surface-900 text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            {f.name}
-          </button>
-        ))}
-      </div>
+      <FlowSelector
+        flows={flows}
+        selectedId={draft?.id || undefined}
+        onSelect={(id) => selectFlow(id)}
+        onReorder={onReorderFlows}
+        onCreateBlank={handleCreateBlank}
+        onCreateTemplate={handleCreateDualTemplate}
+      />
 
       {draft ? (
-        <>
-          {/* Flow Meta + Action bar */}
-          <div className="rounded-2xl border border-slate-800 bg-surface-900 p-4 space-y-3">
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <input
-                value={draft.name}
-                onChange={(e) => patchDraft((p) => ({ ...p, name: e.target.value }))}
-                aria-label="配置名称"
-                placeholder="配置名称"
-                className="rounded-xl border border-slate-700 bg-surface-950 px-3 py-2 text-sm font-semibold text-white focus:border-indigo-500 focus:outline-none"
-              />
-              <input
-                value={draft.description}
-                onChange={(e) => patchDraft((p) => ({ ...p, description: e.target.value }))}
-                placeholder="备注说明（可选）"
-                className="rounded-xl border border-slate-700 bg-surface-950 px-3 py-2 text-sm text-slate-200 focus:border-indigo-500 focus:outline-none"
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[270px_minmax(0,1fr)_340px]">
+          {/* Desktop Left Column: Always-on Node Palette */}
+          <aside className="hidden h-[calc(100vh-11rem)] flex-col overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-card dark:border-slate-800 dark:bg-slate-900/90 xl:flex">
+            <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-3 dark:border-slate-800">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-white">
+                <Sparkles className="h-4 w-4 text-indigo-500" />
+                添加步骤
+              </div>
+            </div>
+            <div className="min-h-0 flex-1">
+              <NodeLibraryContent
+                catalog={catalog}
+                compact
+                onPick={(node) => insertNodeAt(node, 'steps', null)}
               />
             </div>
+          </aside>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                disabled={!editedFlow || !canSave}
-                onClick={handleSave}
-                className="flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-40"
-              >
-                <Save className="h-3.5 w-3.5" />
-                {saving ? '保存中...' : isNew ? '保存配置' : editedFlow ? '保存修改' : '已保存'}
-              </button>
-              {isNew ? (
+          {/* Center Column: Dotted Interactive Flow Canvas */}
+          <div className="space-y-4">
+            {/* Flow Meta & Action Header */}
+            <div className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-card dark:border-slate-800 dark:bg-slate-900/90">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <input
+                  value={draft.name}
+                  onChange={(e) => patchDraft((p) => ({ ...p, name: e.target.value }))}
+                  aria-label="配置名称"
+                  placeholder="配置名称"
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm font-bold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                />
+                <input
+                  value={draft.description}
+                  onChange={(e) => patchDraft((p) => ({ ...p, description: e.target.value }))}
+                  placeholder="备注说明（可选）"
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm text-slate-600 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300"
+                />
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-2">
                 <button
-                  onClick={() => selectFlow(selectedId)}
-                  className="rounded-xl border border-slate-700 bg-surface-950 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800"
+                  type="button"
+                  disabled={!dirty || !canSave}
+                  onClick={handleSave}
+                  className="relative flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:bg-indigo-500 disabled:opacity-40"
                 >
-                  取消新建
+                  <Save className="h-3.5 w-3.5" />
+                  {saving ? '保存中...' : isNew ? '保存配置' : dirty ? '保存修改' : '已保存'}
+                  {dirty && !isNew && <span className="h-2 w-2 rounded-full bg-amber-300" />}
                 </button>
-              ) : (
-                <>
+                {isNew ? (
                   <button
-                    disabled={!!activeRunId || !canSave}
-                    onClick={handleRunCurrent}
-                    className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-40"
+                    type="button"
+                    onClick={() => selectFlow(selectedId)}
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
                   >
-                    <Play className="h-3.5 w-3.5 fill-current" />
-                    运行此 Flow
+                    取消新建
                   </button>
-                  <button
-                    onClick={handleDuplicate}
-                    className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-surface-950 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800"
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                    复制
-                  </button>
-                  <button
-                    onClick={handleDelete}
-                    className="ml-auto flex items-center gap-1 rounded-xl border border-rose-500/30 bg-rose-950/20 px-3 py-2 text-xs text-rose-300 hover:bg-rose-900/40"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    删除
-                  </button>
-                </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      disabled={!!activeRunId || !canSave}
+                      onClick={handleRunCurrent}
+                      className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:brightness-105 disabled:opacity-40"
+                    >
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      立即运行
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDuplicateFlow}
+                      className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      复制
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDeleteFlow}
+                      className="ml-auto flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-600 hover:bg-rose-100 dark:border-rose-500/30 dark:bg-rose-950/30 dark:text-rose-300"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      删除
+                    </button>
+                  </>
+                )}
+              </div>
+              {isNew && !canSave && (
+                <p className="mt-2 text-xs text-slate-400">填写配置名称并添加至少一个节点后保存。</p>
               )}
             </div>
-            {isNew && !canSave && (
-              <p className="text-xs text-slate-400">填写配置名称并添加至少一个节点后保存。</p>
-            )}
+
+            {/* Dotted Visual Pipeline Canvas with DnD */}
+            <div className="flow-dot-canvas space-y-5 rounded-3xl border border-slate-200/80 p-3.5 shadow-inner dark:border-slate-800 sm:p-5">
+              <DndContext
+                sensors={sensors}
+                collisionDetection={closestCenter}
+                onDragStart={handleDragStart}
+                onDragOver={handleDragOver}
+                onDragEnd={handleDragEnd}
+                onDragCancel={() => setActiveDragId(null)}
+              >
+                {renderPhasePipeline('steps')}
+                {renderPhasePipeline('finally')}
+
+                <DragOverlay dropAnimation={nodeDropAnimation}>
+                  {activeDragLocator ? (
+                    <FlowNodeCardView
+                      step={activeDragLocator.step}
+                      index={activeDragLocator.index}
+                      phase={activeDragLocator.phase}
+                      template={
+                        nodeMap.get(`${activeDragLocator.step.tool}:${activeDragLocator.step.task}`) ||
+                        nodeMap.get(activeDragLocator.step.task) ||
+                        null
+                      }
+                      selected
+                      isOverlay
+                    />
+                  ) : null}
+                </DragOverlay>
+              </DndContext>
+            </div>
           </div>
 
-          {renderPhaseList('steps', '主流程节点 (Steps)', '按从上到下顺序依次执行，点击任意节点编辑配置')}
-          {renderPhaseList('finally', '收尾节点 (Finally)', '无论主流程成功、失败或手动停止，都会按顺序执行（如关闭游戏）')}
-        </>
+          {/* Desktop Right Column: Live Node Inspector */}
+          <aside className="hidden h-[calc(100vh-11rem)] flex-col overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-card dark:border-slate-800 dark:bg-slate-900/90 xl:flex">
+            <NodeConfigPanel
+              mode="inline"
+              step={selectedLocator?.step || null}
+              phase={selectedLocator?.phase || 'steps'}
+              template={selectedTemplate}
+              onUpdate={(nextStep) => {
+                if (!selectedLocator) return
+                patchDraft((prev) => {
+                  const arr = [...prev[selectedLocator.phase]]
+                  arr[selectedLocator.index] = nextStep
+                  return { ...prev, [selectedLocator.phase]: arr }
+                })
+              }}
+              onRunSingle={handleRunSingle}
+              onToast={onToast}
+            />
+          </aside>
+        </div>
       ) : (
-        <div className="rounded-2xl border border-slate-800 bg-surface-900 p-8 text-center text-sm text-slate-400">
-          请选择或新建一个 Flow 开始编排
+        <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500 shadow-card dark:border-slate-800 dark:bg-slate-900">
+          点击上方「新建流程」开始编排
         </div>
       )}
 
+      {/* Mobile & Insert-at-Index Node Library Modal */}
       <NodeLibraryModal
-        open={libraryPhase !== null}
-        targetPhase={libraryPhase || 'steps'}
+        open={insertTarget !== null}
+        targetLabel={
+          insertTarget?.phase === 'finally'
+            ? '结束收尾'
+            : insertTarget?.index !== null && insertTarget?.index !== undefined
+              ? `第 ${insertTarget.index + 1} 步`
+              : '执行步骤'
+        }
         catalog={catalog}
-        onClose={() => setLibraryPhase(null)}
-        onPick={handlePickNode}
+        onClose={() => setInsertTarget(null)}
+        onPick={(node) => {
+          if (!insertTarget) return
+          insertNodeAt(node, insertTarget.phase, insertTarget.index)
+        }}
       />
 
-      <NodeConfigDrawer
-        step={editingStep}
-        phase={editingRef?.phase || 'steps'}
-        template={editingTemplate}
-        onClose={() => setEditingRef(null)}
-        onUpdate={(nextStep) => {
-          if (!editingRef) return
-          patchDraft((prev) => {
-            const arr = [...prev[editingRef.phase]]
-            arr[editingRef.index] = nextStep
-            return { ...prev, [editingRef.phase]: arr }
-          })
-        }}
-        onRunSingle={handleRunSingle}
-        onToast={onToast}
-      />
+      {/* Mobile/Tablet Bottom Config Drawer (hidden on xl where inline inspector is always visible) */}
+      {mobileDrawerOpen && selectedLocator && (
+        <div className="xl:hidden">
+          <NodeConfigPanel
+            mode="drawer"
+            step={selectedLocator.step}
+            phase={selectedLocator.phase}
+            template={selectedTemplate}
+            onClose={() => setMobileDrawerOpen(false)}
+            onUpdate={(nextStep) => {
+              patchDraft((prev) => {
+                const arr = [...prev[selectedLocator.phase]]
+                arr[selectedLocator.index] = nextStep
+                return { ...prev, [selectedLocator.phase]: arr }
+              })
+            }}
+            onRunSingle={handleRunSingle}
+            onToast={onToast}
+          />
+        </div>
+      )}
     </fieldset>
   )
 }

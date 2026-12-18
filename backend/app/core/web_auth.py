@@ -26,7 +26,7 @@ from app.core.paths import PLATFORM_DIR
 
 AUTH_FILE = PLATFORM_DIR / "web-auth.json"
 COOKIE_NAME = "mga_session"
-SESSION_SECONDS = 12 * 60 * 60
+SESSION_SECONDS = 30 * 24 * 60 * 60
 MIN_PASSWORD_LENGTH = 7
 MAX_PASSWORD_LENGTH = 128
 LOGIN_TEMPLATE = Path(__file__).with_name("web_login.html")
@@ -35,6 +35,10 @@ FORM_HEADERS = {
     "Referrer-Policy": "same-origin",
     "X-Content-Type-Options": "nosniff",
 }
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 def read_state(path: Path) -> dict | None:
@@ -96,16 +100,16 @@ def login_page(state: dict | None, message: str = "", status: int = 200) -> HTML
         fields = (
             '<label for="password">登录密码</label>'
             '<input id="password" name="password" type="password" autocomplete="current-password"'
-            f' maxlength="{MAX_PASSWORD_LENGTH}" required autofocus>'
+            f' maxlength="{MAX_PASSWORD_LENGTH}" placeholder="请输入登录密码" required autofocus>'
         )
     else:
         title, action = "设置登录密码", "设置密码并进入"
         limits = f'minlength="{MIN_PASSWORD_LENGTH}" maxlength="{MAX_PASSWORD_LENGTH}"'
         fields = (
             '<label for="password">新密码</label>'
-            f'<input id="password" name="password" type="password" autocomplete="new-password" {limits} required autofocus>'
+            f'<input id="password" name="password" type="password" autocomplete="new-password" {limits} placeholder="请输入新密码" required autofocus>'
             '<label for="confirm">确认密码</label>'
-            f'<input id="confirm" name="confirm" type="password" autocomplete="new-password" {limits} required>'
+            f'<input id="confirm" name="confirm" type="password" autocomplete="new-password" {limits} placeholder="请再次输入密码" required>'
         )
         message = message or f"请设置一个 {MIN_PASSWORD_LENGTH} 至 {MAX_PASSWORD_LENGTH} 个字符的密码。"
     form = f'<form method="post" action="/login">{fields}<button>{action}</button></form>' if fields else ""
@@ -121,7 +125,7 @@ def login_page(state: dict | None, message: str = "", status: int = 200) -> HTML
 @dataclass
 class Session:
     password_hash: str
-    expires: float
+    expires_at: float
     revoked: asyncio.Event = field(default_factory=asyncio.Event)
 
 
@@ -129,9 +133,42 @@ class WebAuthMiddleware:
     def __init__(self, app: ASGIApp, auth_file: Path = AUTH_FILE) -> None:
         self.app = app
         self.auth_file = auth_file
+        self.sessions_file = auth_file.with_name("web-sessions.json")
         self.sessions: dict[str, Session] = {}
         self.attempts: deque[tuple[float, str]] = deque()
         self.verify_lock = asyncio.Lock()
+        self._load_sessions()
+
+    def _load_sessions(self) -> None:
+        raw = read_state(self.sessions_file)
+        if not raw:
+            return
+        now = time.time()
+        changed = False
+        for token_hash, item in raw.items():
+            if not isinstance(token_hash, str) or not isinstance(item, dict):
+                changed = True
+                continue
+            pw_hash = item.get("password_hash")
+            expires_at = item.get("expires_at")
+            if isinstance(pw_hash, str) and isinstance(expires_at, (int, float)) and expires_at > now:
+                self.sessions[token_hash] = Session(pw_hash, float(expires_at))
+            else:
+                changed = True
+        if changed:
+            self._persist_sessions()
+
+    def _persist_sessions(self) -> None:
+        now = time.time()
+        data = {
+            token_hash: {"password_hash": sess.password_hash, "expires_at": sess.expires_at}
+            for token_hash, sess in self.sessions.items()
+            if sess.expires_at > now
+        }
+        try:
+            save_state(self.sessions_file, data)
+        except OSError:
+            pass
 
     @staticmethod
     def secure(connection: HTTPConnection) -> bool:
@@ -157,32 +194,59 @@ class WebAuthMiddleware:
         scheme = "https" if self.secure(connection) else "http"
         return origin == f"{scheme}://{connection.url.netloc}"
 
-    def forget(self, token: str) -> None:
-        session = self.sessions.pop(token, None)
+    def _forget_hash(self, token_hash: str) -> None:
+        session = self.sessions.pop(token_hash, None)
         if session:
             session.revoked.set()
+            self._persist_sessions()
+
+    def forget(self, token: str) -> None:
+        if not token:
+            return
+        self._forget_hash(_token_hash(token))
 
     def active_session(self, token: str, state: dict | None) -> Session | None:
-        session = self.sessions.get(token)
+        if not token:
+            return None
+        token_hash = _token_hash(token)
+        session = self.sessions.get(token_hash)
         if session and (
-            session.expires <= time.monotonic()
+            session.expires_at <= time.time()
             or state is None
             or session.password_hash != state.get("password_hash")
         ):
-            self.forget(token)
+            self._forget_hash(token_hash)
             return None
         return session
 
     def start_session(self, request: Request, state: dict) -> RedirectResponse:
-        for token in list(self.sessions):
-            self.active_session(token, state)
-        self.forget(request.cookies.get(COOKIE_NAME, ""))
+        now = time.time()
+        expired = [
+            th
+            for th, s in self.sessions.items()
+            if s.expires_at <= now or s.password_hash != state.get("password_hash")
+        ]
+        for th in expired:
+            s = self.sessions.pop(th, None)
+            if s:
+                s.revoked.set()
+        old_token = request.cookies.get(COOKIE_NAME, "")
+        if old_token:
+            old_sess = self.sessions.pop(_token_hash(old_token), None)
+            if old_sess:
+                old_sess.revoked.set()
+
         token = secrets.token_urlsafe(32)
-        self.sessions[token] = Session(state["password_hash"], time.monotonic() + SESSION_SECONDS)
+        self.sessions[_token_hash(token)] = Session(state["password_hash"], now + SESSION_SECONDS)
+        self._persist_sessions()
         response = RedirectResponse("/", status_code=303)
         response.set_cookie(
-            COOKIE_NAME, token, max_age=SESSION_SECONDS, httponly=True,
-            secure=self.secure(request), samesite="strict",
+            COOKIE_NAME,
+            token,
+            max_age=SESSION_SECONDS,
+            httponly=True,
+            secure=self.secure(request),
+            samesite="lax",
         )
         return response
 
@@ -251,7 +315,8 @@ class WebAuthMiddleware:
         try:
             while self.active_session(token, read_state(self.auth_file)):
                 done, _ = await asyncio.wait(
-                    (handler, revoked), timeout=min(30, max(0, session.expires - time.monotonic())),
+                    (handler, revoked),
+                    timeout=min(30, max(0, session.expires_at - time.time())),
                     return_when=asyncio.FIRST_COMPLETED,
                 )
                 if handler in done:
@@ -306,7 +371,7 @@ class WebAuthMiddleware:
         elif path == "/logout" and method == "POST":
             self.forget(token)
             response = RedirectResponse("/login", status_code=303)
-            response.delete_cookie(COOKIE_NAME, httponly=True, secure=self.secure(connection), samesite="strict")
+            response.delete_cookie(COOKIE_NAME, httponly=True, secure=self.secure(connection), samesite="lax")
         elif session:
             await self.app(scope, receive, no_store)
             return

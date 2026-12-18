@@ -118,6 +118,14 @@ def api_create_flow(payload: dict[str, Any]):
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+@app.put("/api/v1/flows/order")
+def api_reorder_flows(payload: dict[str, Any]):
+    ids = payload.get("ids")
+    if not isinstance(ids, list):
+        raise HTTPException(status_code=400, detail="ids 必须为数组")
+    return flow_service.reorder_flows([str(x) for x in ids])
+
+
 @app.put("/api/v1/flows/{flow_id}")
 def api_update_flow(flow_id: str, payload: dict[str, Any]):
     try:

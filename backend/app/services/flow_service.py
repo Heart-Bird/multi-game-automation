@@ -9,6 +9,7 @@ from typing import Any
 from uuid import uuid4
 
 from app.core.paths import FLOWS_DIR, ensure_dirs
+from app.core.storage import storage
 from app.services.catalog_service import LEGACY_TASK_MAP, catalog_service
 
 SAFE_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
@@ -76,13 +77,32 @@ class FlowService:
 
     def list_flows(self) -> list[dict[str, Any]]:
         ensure_dirs()
-        flows: list[dict[str, Any]] = []
-        for path in sorted(FLOWS_DIR.glob("*.json")):
+        flows_by_id: dict[str, dict[str, Any]] = {}
+        ordered_paths = sorted(FLOWS_DIR.glob("*.json"))
+        for path in ordered_paths:
             try:
-                flows.append(self.get_flow(path.stem))
+                flows_by_id[path.stem] = self.get_flow(path.stem)
             except Exception:
                 continue
-        return flows
+        saved_order = storage.get_flow_order()
+        ordered: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for fid in saved_order:
+            if fid in flows_by_id and fid not in seen:
+                ordered.append(flows_by_id[fid])
+                seen.add(fid)
+        for path in ordered_paths:
+            fid = path.stem
+            if fid in flows_by_id and fid not in seen:
+                ordered.append(flows_by_id[fid])
+                seen.add(fid)
+        return ordered
+
+    def reorder_flows(self, flow_ids: list[str]) -> list[dict[str, Any]]:
+        existing = {p.stem for p in FLOWS_DIR.glob("*.json")}
+        valid = [fid for fid in flow_ids if fid in existing]
+        storage.set_flow_order(valid)
+        return self.list_flows()
 
     def get_flow(self, flow_id: str) -> dict[str, Any]:
         path = self._flow_path(flow_id)
@@ -159,6 +179,8 @@ class FlowService:
         if not path.is_file():
             raise FileNotFoundError(f"Flow 不存在: {flow_id}")
         path.unlink()
+        order = [fid for fid in storage.get_flow_order() if fid != flow_id]
+        storage.set_flow_order(order)
 
 
 flow_service = FlowService()

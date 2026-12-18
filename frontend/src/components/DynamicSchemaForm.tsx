@@ -9,7 +9,6 @@ interface Props {
 }
 
 export const DynamicSchemaForm: React.FC<Props> = ({ fields, values, overrides, onChange }) => {
-  // Compute conditional visibility based on `sub_configs`
   const hiddenKeys = useMemo(() => {
     const controlled = new Set<string>()
     const visible = new Set<string>()
@@ -32,14 +31,14 @@ export const DynamicSchemaForm: React.FC<Props> = ({ fields, values, overrides, 
 
   if (!fields.length) {
     return (
-      <div className="rounded-xl border border-slate-800 bg-surface-900/60 p-4 text-center text-sm text-slate-400">
+      <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/80 p-5 text-center text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-400">
         此节点没有额外可调配置项，可直接运行。
       </div>
     )
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       {fields.map((field) => {
         if (hiddenKeys.has(field.key)) return null
         const val = values[field.key] !== undefined ? values[field.key] : field.default
@@ -48,36 +47,36 @@ export const DynamicSchemaForm: React.FC<Props> = ({ fields, values, overrides, 
         return (
           <div
             key={field.key}
-            className={`rounded-xl border p-3.5 transition-colors ${
+            className={`rounded-2xl border p-3.5 transition-all ${
               isOverridden
-                ? 'border-indigo-500/50 bg-indigo-950/20'
-                : 'border-slate-800/90 bg-surface-900/80'
+                ? 'border-indigo-300 bg-indigo-50/70 shadow-sm dark:border-indigo-500/50 dark:bg-indigo-950/30'
+                : 'border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900/70'
             }`}
           >
             {field.field_type === 'boolean' ? (
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium text-slate-100">{field.label}</span>
+                    <span className="text-sm font-medium text-slate-800 dark:text-slate-100">{field.label}</span>
                     {isOverridden && (
-                      <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-medium text-indigo-300">
+                      <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-500/25 dark:text-indigo-200">
                         已覆写
                       </span>
                     )}
                   </div>
                   {field.description && (
-                    <p className="mt-0.5 text-xs text-slate-400 leading-relaxed">{field.description}</p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{field.description}</p>
                   )}
                 </div>
                 <button
                   type="button"
                   onClick={() => onChange(field.key, !val)}
-                  className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
-                    val ? 'bg-indigo-500' : 'bg-slate-700'
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                    val ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-700'
                   }`}
                 >
                   <span
-                    className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
                       val ? 'translate-x-6' : 'translate-x-1'
                     }`}
                   />
@@ -86,22 +85,22 @@ export const DynamicSchemaForm: React.FC<Props> = ({ fields, values, overrides, 
             ) : (
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <label className="text-sm font-medium text-slate-100">{field.label}</label>
+                  <label className="text-sm font-medium text-slate-800 dark:text-slate-100">{field.label}</label>
                   {isOverridden && (
-                    <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-medium text-indigo-300">
+                    <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-500/25 dark:text-indigo-200">
                       已覆写
                     </span>
                   )}
                 </div>
                 {field.description && (
-                  <p className="text-xs text-slate-400 leading-relaxed">{field.description}</p>
+                  <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">{field.description}</p>
                 )}
 
                 {field.field_type === 'select' && field.options ? (
                   <select
                     value={String(val ?? '')}
                     onChange={(e) => onChange(field.key, e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-surface-950 px-3 py-2.5 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800 transition-colors focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                   >
                     {field.options.map((opt) => (
                       <option key={String(opt)} value={String(opt)}>
@@ -110,7 +109,7 @@ export const DynamicSchemaForm: React.FC<Props> = ({ fields, values, overrides, 
                     ))}
                   </select>
                 ) : field.field_type === 'multi_select' && field.options ? (
-                  <div className="flex flex-wrap gap-2 pt-1">
+                  <div className="flex flex-wrap gap-1.5 pt-0.5">
                     {field.options.map((opt) => {
                       const arr: any[] = Array.isArray(val) ? val : []
                       const selected = arr.includes(opt)
@@ -122,10 +121,10 @@ export const DynamicSchemaForm: React.FC<Props> = ({ fields, values, overrides, 
                             const next = selected ? arr.filter((x) => x !== opt) : [...arr, opt]
                             onChange(field.key, next)
                           }}
-                          className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                          className={`rounded-xl border px-3 py-1.5 text-xs font-medium transition-all active:scale-95 ${
                             selected
-                              ? 'border-indigo-400 bg-indigo-500/25 text-indigo-200'
-                              : 'border-slate-700 bg-surface-950 text-slate-400 hover:border-slate-600'
+                              ? 'border-indigo-500 bg-indigo-600 text-white shadow-sm'
+                              : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
                           }`}
                         >
                           {String(opt)}
@@ -145,14 +144,14 @@ export const DynamicSchemaForm: React.FC<Props> = ({ fields, values, overrides, 
                       if (raw === '') return
                       onChange(field.key, field.field_type === 'integer' ? parseInt(raw, 10) : parseFloat(raw))
                     }}
-                    className="w-full rounded-lg border border-slate-700 bg-surface-950 px-3 py-2 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                   />
                 ) : field.field_type === 'text' ? (
                   <textarea
                     rows={3}
                     value={String(val ?? '')}
                     onChange={(e) => onChange(field.key, e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-surface-950 px-3 py-2 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                   />
                 ) : field.field_type === 'list' || field.field_type === 'json' ? (
                   <textarea
@@ -161,19 +160,17 @@ export const DynamicSchemaForm: React.FC<Props> = ({ fields, values, overrides, 
                     onChange={(e) => {
                       try {
                         onChange(field.key, JSON.parse(e.target.value))
-                      } catch {
-                        // Allow intermediate editing via string only when valid JSON is typed
-                      }
+                      } catch {}
                     }}
                     placeholder="JSON 数组或对象"
-                    className="w-full rounded-lg border border-slate-700 bg-surface-950 px-3 py-2 font-mono text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                   />
                 ) : (
                   <input
                     type="text"
                     value={String(val ?? '')}
                     onChange={(e) => onChange(field.key, e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-surface-950 px-3 py-2 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                   />
                 )}
               </div>
