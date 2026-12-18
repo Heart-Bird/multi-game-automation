@@ -61,6 +61,8 @@ python -B scripts/run_flow.py --task sp.coffee
 
 红藤任务会优先接续未完成的对局：关卡选择页出现「继续游戏」时会继续当前进度，不会点「结算」重置；需要新开局时会自动选择已解锁的最高难度（难度 I–VIII 中最高的一项）。`sp.start` 如果发现游戏已经停在红藤界面（对战、结算或关卡选择），会把当前界面直接交给 `AutoCardGameTask` 处理，不会重复进入。
 
+如果游戏出现「更新已完成，请重新启动游戏」提示，`sp.start` 会点击「确认」并结束旧进程，随后由流程对 `sp.start` 的重试自动重新启动游戏；对应流程里已设置 `retry: 1`。
+
 ```powershell
 python -B scripts/run_flow.py --flow flows/sp-cardgame.json --plan
 python -B scripts/run_flow.py --flow flows/sp-cardgame.json

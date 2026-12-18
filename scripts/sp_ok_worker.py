@@ -285,13 +285,95 @@ def _install_start_task():
                 return self._find_text(["红藤秘弈"], timeout=0.0, threshold=0.45) is not None
             return True
 
+        def _handle_update_restart(self):
+            """Click the game's post-update confirmation and ask for a retry.
+
+            After downloading a patch the game shows
+            "更新已完成，请重新启动游戏".  A quick-launched instance cannot
+            self-restart, so we confirm the dialog, make sure the old process
+            is gone, and fail this step; the flow's retry then launches the
+            updated game from scratch.
+            """
+            try:
+                prompt = self.ocr(
+                    x=0.15, y=0.28, to_x=0.85, to_y=0.72,
+                    match=["重新启动游戏", "更新已完成"],
+                    threshold=0.5,
+                ) or []
+            except TaskDisabledException:
+                raise
+            except Exception:
+                prompt = []
+            if not prompt:
+                return False
+            self.log_info("检测到游戏更新提示，确认后重启。", notify=False)
+            confirms = []
+            try:
+                confirms = self.ocr(
+                    x=0.3, y=0.5, to_x=0.7, to_y=0.8,
+                    match=["确认"], threshold=0.5,
+                ) or []
+            except TaskDisabledException:
+                raise
+            except Exception:
+                confirms = []
+            if confirms:
+                self.click_box(confirms[0], after_sleep=0.5)
+            else:
+                self.click_relative(0.5, 0.66, after_sleep=0.5)
+            self._wait_for_game_exit()
+            raise RuntimeError(
+                "游戏更新已完成并确认退出，等待流程重启游戏后继续。"
+            )
+
+        def _wait_for_game_exit(self, timeout=25.0):
+            try:
+                from nte_session import process_session_id
+                from sp_session import close_game, game_processes
+            except Exception:
+                self.sleep(3)
+                return
+            try:
+                session_id = process_session_id(os.getpid())
+            except Exception:
+                self.sleep(3)
+                return
+            deadline = time.monotonic() + timeout
+            games = []
+            while time.monotonic() < deadline:
+                if self.exit_is_set():
+                    raise TaskDisabledException()
+                try:
+                    games = game_processes(session_id)
+                except Exception:
+                    games = []
+                if not games:
+                    return
+                self.sleep(0.5)
+            # Last resort: the game ignored the confirmation.  Do not let the
+            # flow retry see a stale process and mistake it for a running game.
+            try:
+                for game in games:
+                    close_game(session_id, game)
+            except Exception:
+                pass
+
         def _enter_redvine(self):
             # A resumed game may already be on the opponent page.
             if self._cardgame_visible() or self._redvine_screen_ready():
                 self.log_info("检测到红藤界面，直接交给红藤任务继续。", notify=False)
                 return
             self.log_info("开始自动进入红藤秘弈。", notify=False)
-            world = self._find_text(["功能轮盘"], timeout=240, threshold=0.35)
+            deadline = time.monotonic() + 240
+            world = None
+            while time.monotonic() < deadline:
+                if self.exit_is_set():
+                    raise TaskDisabledException()
+                self._handle_update_restart()
+                world = self._find_text(["功能轮盘"], timeout=0.0, threshold=0.35)
+                if world is not None:
+                    break
+                self.sleep(0.8)
             if world is None:
                 raise RuntimeError("未检测到游戏主界面（功能轮盘），无法打开城中动向。")
             focus_game_window()
@@ -337,6 +419,7 @@ def _install_start_task():
                 elapsed = now - started_at
                 if elapsed > (480 if enter_redvine else 240):
                     raise RuntimeError("等待白银之城进入游戏超时，请检查登录、公告或更新界面。")
+                self._handle_update_restart()
                 if now - focused_at >= 3:
                     focus_game_window()
                     focused_at = now
