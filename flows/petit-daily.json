@@ -1,0 +1,91 @@
+{
+  "schema_version": 2,
+  "name": "星布谷地每日流程",
+  "description": "启动星布谷地并依次领取飞件箱、活动中心、足迹手册、万象收藏与星空街市每日交游",
+  "steps": [
+    {
+      "id": "petit_s1",
+      "tool": "maa-petit",
+      "task": "petit.start",
+      "enabled": true,
+      "on_error": "stop",
+      "retry": 1,
+      "timeout_sec": 600,
+      "config_overrides": {}
+    },
+    {
+      "id": "petit_s2",
+      "tool": "maa-petit",
+      "task": "claim_mail",
+      "enabled": true,
+      "on_error": "continue",
+      "retry": 0,
+      "timeout_sec": 300,
+      "config_overrides": {}
+    },
+    {
+      "id": "petit_s3",
+      "tool": "maa-petit",
+      "task": "claim_events",
+      "enabled": true,
+      "on_error": "continue",
+      "retry": 0,
+      "timeout_sec": 300,
+      "config_overrides": {}
+    },
+    {
+      "id": "petit_s4",
+      "tool": "maa-petit",
+      "task": "claim_footprints",
+      "enabled": true,
+      "on_error": "continue",
+      "retry": 0,
+      "timeout_sec": 300,
+      "config_overrides": {}
+    },
+    {
+      "id": "petit_s5",
+      "tool": "maa-petit",
+      "task": "claim_encyclopedia",
+      "enabled": true,
+      "on_error": "continue",
+      "retry": 0,
+      "timeout_sec": 300,
+      "config_overrides": {}
+    },
+    {
+      "id": "petit_s6",
+      "tool": "maa-petit",
+      "task": "claim_bazaar_daily",
+      "enabled": true,
+      "on_error": "continue",
+      "retry": 0,
+      "timeout_sec": 600,
+      "config_overrides": {}
+    },
+    {
+      "id": "n_mxsrhsed_hmy",
+      "tool": "maa-petit",
+      "task": "fishing_coastal",
+      "enabled": true,
+      "on_error": "continue",
+      "retry": 0,
+      "timeout_sec": 3600,
+      "config_overrides": {
+        "CoastalFishing_AutoClaimFootprints": true
+      }
+    }
+  ],
+  "finally": [
+    {
+      "id": "petit_f1",
+      "tool": "maa-petit",
+      "task": "petit.close",
+      "enabled": true,
+      "on_error": "continue",
+      "retry": 0,
+      "timeout_sec": 60,
+      "config_overrides": {}
+    }
+  ]
+}

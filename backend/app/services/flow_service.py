@@ -36,6 +36,8 @@ def _normalize_step(raw: dict[str, Any], index: int, section: str) -> dict[str, 
             tool = "ok-ap"
         elif task.startswith("sp."):
             tool = "ok-spa"
+        elif task.startswith("petit."):
+            tool = "maa-petit"
         elif task.startswith("sys."):
             tool = "builtin"
         else:

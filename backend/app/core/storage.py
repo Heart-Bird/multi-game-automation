@@ -15,6 +15,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "proxy_url": "http://127.0.0.1:7890",
     "ap_exe_path": r"D:\AzurPromilia\AzurPromilia_Game\AzurPromilia.exe",
     "sp_game_path": "",  # 白银之城 Shipping.exe 或游戏根目录；留空自动查找
+    "petit_game_path": "",  # 星布谷地 PetitPlanet.exe 或游戏根目录；留空自动查找
     "dingtalk_webhook": "",
     "default_stream_quality": "balanced",
     "auto_start_twin_on_run": True,

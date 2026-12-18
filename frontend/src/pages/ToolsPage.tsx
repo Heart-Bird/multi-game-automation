@@ -294,6 +294,18 @@ export const ToolsPage: React.FC<Props> = ({ tools, toolProgress, twin, onRefres
 
             <div className="space-y-1 sm:col-span-2">
               <label className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                星布谷地游戏路径（留空自动查找）
+              </label>
+              <input
+                value={settings.petit_game_path || ''}
+                onChange={(e) => setSettings({ ...settings, petit_game_path: e.target.value })}
+                placeholder="PetitPlanet.exe 或游戏安装目录"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+              />
+            </div>
+
+            <div className="space-y-1 sm:col-span-2">
+              <label className="text-xs font-medium text-slate-500 dark:text-slate-400">
                 钉钉通知 Webhook（流程完成后推送）
               </label>
               <input

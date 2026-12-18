@@ -89,7 +89,9 @@ export const NodeLibraryContent: React.FC<Props> = ({ catalog, compact = false, 
                     ? 'bg-sky-500 text-white shadow-sm'
                     : t.id === 'ok-spa'
                       ? 'bg-amber-500 text-white shadow-sm'
-                      : 'bg-indigo-600 text-white shadow-sm'
+                      : t.id === 'maa-petit'
+                        ? 'bg-emerald-500 text-white shadow-sm'
+                        : 'bg-indigo-600 text-white shadow-sm'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
               }`}
             >
@@ -119,7 +121,9 @@ export const NodeLibraryContent: React.FC<Props> = ({ catalog, compact = false, 
                         ? 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/20 dark:text-sky-200 dark:border-sky-500/30'
                         : node.tool_id === 'ok-spa'
                           ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/20 dark:text-amber-200 dark:border-amber-500/30'
-                          : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
+                          : node.tool_id === 'maa-petit'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-200 dark:border-emerald-500/30'
+                            : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
                   const desc = node.description && node.description !== node.title ? node.description : ''
                   return (
                     <button
@@ -137,7 +141,9 @@ export const NodeLibraryContent: React.FC<Props> = ({ catalog, compact = false, 
                                 ? '蓝原'
                                 : node.tool_id === 'ok-spa'
                                   ? '白银'
-                                  : '通用'}
+                                  : node.tool_id === 'maa-petit'
+                                    ? '星布'
+                                    : '通用'}
                           </span>
                           <span className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
                             {node.title}

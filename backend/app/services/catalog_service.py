@@ -10,11 +10,19 @@ from pathlib import Path
 from typing import Any
 
 from app.adapters.introspect_ap import CATALOG_SCHEMA as AP_CATALOG_SCHEMA
+from app.adapters.introspect_petit import (
+    CATALOG_SCHEMA as PETIT_CATALOG_SCHEMA,
+    introspect_petit,
+)
 from app.adapters.introspect_sp import CATALOG_SCHEMA as SP_CATALOG_SCHEMA
 from app.adapters.schema_utils import build_fields_schema
 from app.core.paths import (
     BACKEND_DIR,
     CATALOG_CACHE_DIR,
+    MAA_PETIT_DIR,
+    MAA_PETIT_INTERFACE_FILE,
+    MAA_PETIT_NODE_CONFIGS_DIR,
+    MAA_PETIT_PYTHON,
     OK_AP_APP_DIR,
     OK_AP_CONFIGS_DIR,
     OK_AP_PYTHON,
@@ -105,6 +113,18 @@ def _read_sp_version() -> str:
         except Exception:
             pass
     return "not-installed" if not (OK_SPA_PYTHON.is_file() and (OK_SPA_WORKING_DIR / "main.py").is_file()) else "unknown"
+
+
+def _read_petit_version() -> str:
+    if MAA_PETIT_INTERFACE_FILE.is_file():
+        try:
+            ver = json.loads(MAA_PETIT_INTERFACE_FILE.read_text(encoding="utf-8-sig")).get("version")
+            if ver:
+                s = str(ver).strip()
+                return s if s.startswith("v") else f"v{s}"
+        except Exception:
+            pass
+    return "not-installed" if not (MAA_PETIT_PYTHON.is_file() and MAA_PETIT_INTERFACE_FILE.is_file()) else "unknown"
 
 
 def _builtin_nodes() -> list[dict[str, Any]]:
@@ -324,6 +344,39 @@ def _sp_extra_nodes() -> list[dict[str, Any]]:
     ]
 
 
+def _petit_extra_nodes() -> list[dict[str, Any]]:
+    return [
+        {
+            "id": "maa-petit:petit.start",
+            "tool_id": "maa-petit",
+            "task_key": "petit.start",
+            "class_name": "petit.start",
+            "title": "打开星布谷地（启动并进入游戏）",
+            "description": "检测或启动星布谷地客户端，自动处理启动等待并进入游戏界面。",
+            "category": "lifecycle",
+            "config_file": None,
+            "default_config": {},
+            "saved_config": {},
+            "fields": [],
+            "default_timeout_sec": 600,
+        },
+        {
+            "id": "maa-petit:petit.close",
+            "tool_id": "maa-petit",
+            "task_key": "petit.close",
+            "class_name": "petit.close",
+            "title": "关闭星布谷地",
+            "description": "安全关闭当前分身中的星布谷地客户端进程。",
+            "category": "lifecycle",
+            "config_file": None,
+            "default_config": {},
+            "saved_config": {},
+            "fields": [],
+            "default_timeout_sec": 60,
+        },
+    ]
+
+
 class CatalogService:
     def __init__(self) -> None:
         ensure_dirs()
@@ -395,6 +448,16 @@ class CatalogService:
                 _read_sp_version,
                 timeout=120,
             )
+        if tool_id == "maa-petit":
+            data = introspect_petit(MAA_PETIT_DIR, MAA_PETIT_NODE_CONFIGS_DIR)
+            data["version"] = _read_petit_version()
+            if data.get("tasks"):
+                try:
+                    cache_file = CATALOG_CACHE_DIR / "maa-petit.json"
+                    cache_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+                except Exception:
+                    pass
+            return data
         return {"version": "builtin", "tasks": [], "errors": []}
 
     def _to_node_templates(self, tool_id: str, raw: dict[str, Any]) -> list[dict[str, Any]]:
@@ -405,6 +468,8 @@ class CatalogService:
             nodes.extend(_ap_extra_nodes())
         elif tool_id == "ok-spa":
             nodes.extend(_sp_extra_nodes())
+        elif tool_id == "maa-petit":
+            nodes.extend(_petit_extra_nodes())
         elif tool_id == "builtin":
             return _builtin_nodes()
 
@@ -436,6 +501,17 @@ class CatalogService:
                     "AutoCoffeeTask": 1800,
                     "AutoCardGameTask": 3600,
                 }.get(cls_name, 1800)
+            elif tool_id == "maa-petit":
+                timeout = {
+                    "fishing_coastal": 3600,
+                    "fishing_bazaar_bridge": 3600,
+                    "fishing_inland_lake": 3600,
+                    "tree_chopping": 1800,
+                    "auto_cook": 1800,
+                    "recipe_explore": 1800,
+                    "island_map_init": 1800,
+                    "island_map_update": 1200,
+                }.get(cls_name, 600)
 
             nodes.append(
                 {
@@ -478,7 +554,11 @@ class CatalogService:
                 else (
                     _read_ap_version()
                     if tool_id == "ok-ap"
-                    else (_read_sp_version() if tool_id == "ok-spa" else "1.0")
+                    else (
+                        _read_sp_version()
+                        if tool_id == "ok-spa"
+                        else (_read_petit_version() if tool_id == "maa-petit" else "1.0")
+                    )
                 )
             )
             cache_file = CATALOG_CACHE_DIR / f"{tool_id}.json"
@@ -493,6 +573,8 @@ class CatalogService:
                         schema_matches = cached.get("schema") == AP_CATALOG_SCHEMA
                     elif tool_id == "ok-spa":
                         schema_matches = cached.get("schema") == SP_CATALOG_SCHEMA
+                    elif tool_id == "maa-petit":
+                        schema_matches = cached.get("schema") == PETIT_CATALOG_SCHEMA
                     else:
                         schema_matches = True
                     if schema_matches and cached.get("version") == current_ver and cached.get("tasks"):
@@ -535,6 +617,13 @@ class CatalogService:
                 "short_name": "白银",
                 "color": "#f59e0b",
                 **self._load_tool("ok-spa", force=force),
+            },
+            {
+                "id": "maa-petit",
+                "name": "星布谷地 (MaaPetit)",
+                "short_name": "星布",
+                "color": "#10b981",
+                **self._load_tool("maa-petit", force=force),
             },
             {
                 "id": "builtin",

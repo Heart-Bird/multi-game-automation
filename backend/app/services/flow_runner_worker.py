@@ -34,6 +34,10 @@ OK_SPA_WORKING = PROJECT_ROOT / ".tools" / "OK-SPA" / "working"
 SP_WORKER = SCRIPTS_DIR / "sp_ok_worker.py"
 SP_LAUNCHER = SCRIPTS_DIR / "sp_quick_launch.py"
 
+MAA_PETIT_DIR = PROJECT_ROOT / ".tools" / "MaaPetit"
+MAA_PETIT_PYTHON = MAA_PETIT_DIR / "python" / "python.exe"
+PETIT_WORKER = SCRIPTS_DIR / "petit_maa_worker.py"
+
 STATUSES = {"completed", "skipped", "failed", "unconfirmed", "cancelled"}
 INCOMPLETE = {"failed", "unconfirmed", "cancelled"}
 
@@ -574,6 +578,79 @@ class SpSessionRuntime:
         return (status if status in STATUSES else "failed"), detail
 
 
+class PetitSessionRuntime:
+    """Run MaaPetit (星布谷地) headless task units in the current child session."""
+
+    def __init__(self, session_id: int, settings: dict[str, Any]) -> None:
+        self.session_id = session_id
+        self.settings = settings
+
+    def run_step(self, step: dict[str, Any], prefix: Path, stop_flag: Path) -> tuple[str, str]:
+        task_key = str(step.get("task") or "").strip()
+        if not MAA_PETIT_PYTHON.is_file() or not (MAA_PETIT_DIR / "interface.json").is_file():
+            return "failed", f"未安装 MaaPetit：{MAA_PETIT_DIR}"
+
+        log_path = prefix.with_suffix(".log")
+        result_path = prefix.with_suffix(".result.json")
+        ov_path = prefix.with_suffix(".overrides.json")
+        overrides = step.get("config_overrides") or {}
+        ov_path.write_text(json.dumps(overrides, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        timeout_raw = step.get("timeout_sec")
+        timeout = None if timeout_raw is None else int(timeout_raw)
+
+        env = os.environ.copy()
+        env["PYTHONIOENCODING"] = "utf-8"
+        env["MAAFW_BINARY_PATH"] = str(MAA_PETIT_DIR / "maafw")
+        env["MAA_STOP_FLAG"] = str(stop_flag)
+        game_path = str(self.settings.get("petit_game_path") or "").strip()
+        if game_path:
+            env["MAA_PETIT_GAME_PATH"] = game_path
+        if task_key == "petit.start" and timeout:
+            env["MAA_PETIT_START_TIMEOUT"] = str(timeout)
+
+        cmd = [
+            str(MAA_PETIT_PYTHON),
+            "-u",
+            str(PETIT_WORKER),
+            task_key,
+            str(result_path),
+            str(ov_path),
+        ]
+
+        with log_path.open("w", encoding="utf-8", errors="replace") as lf:
+            proc = subprocess.Popen(
+                cmd,
+                cwd=str(MAA_PETIT_DIR),
+                env=env,
+                stdout=lf,
+                stderr=subprocess.STDOUT,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            deadline = None if timeout is None else (time.monotonic() + timeout + 15)
+            while proc.poll() is None:
+                if check_stop(stop_flag):
+                    # Let worker notice MAA_STOP_FLAG gracefully before hard kill
+                    stop_wait = time.monotonic() + 8
+                    while proc.poll() is None and time.monotonic() < stop_wait:
+                        time.sleep(0.3)
+                    if proc.poll() is None:
+                        proc.kill()
+                    return "cancelled", "已停止运行。"
+                if deadline is not None and time.monotonic() > deadline:
+                    proc.kill()
+                    return "failed", f"MaaPetit 单项运行超过 {timeout} 秒，详见 {log_path.name}。"
+                time.sleep(0.4)
+            code = proc.returncode
+
+        if not result_path.is_file():
+            return "failed", f"MaaPetit 未返回有效结果（退出码 {code}），详见 {log_path.name}。"
+        result = json.loads(result_path.read_text(encoding="utf-8"))
+        status = result.get("status", "failed")
+        detail = str(result.get("detail", ""))
+        return (status if status in STATUSES else "failed"), detail
+
+
 def main() -> int:
     plan_file = Path(sys.argv[1]).resolve()
     plan = json.loads(plan_file.read_text(encoding="utf-8-sig"))
@@ -586,7 +663,7 @@ def main() -> int:
     steps = plan.get("steps") or []
     cleanup = plan.get("finally") or []
     all_enabled = [s for s in (steps + cleanup) if s.get("enabled", True)]
-    needs_game_session = any(s.get("tool") in ("ok-nte", "ok-ap", "ok-spa") for s in all_enabled)
+    needs_game_session = any(s.get("tool") in ("ok-nte", "ok-ap", "ok-spa", "maa-petit") for s in all_enabled)
 
     session_id = 0
     if needs_game_session:
@@ -599,6 +676,7 @@ def main() -> int:
         session_id,
     )
     sp_runtime = SpSessionRuntime(session_id, settings)
+    petit_runtime = PetitSessionRuntime(session_id, settings)
 
     outcomes: list[dict[str, Any]] = []
     halted = False
@@ -670,6 +748,8 @@ def main() -> int:
                     status, detail = ap_runtime.run_step(step, prefix, stop_flag)
                 elif tool == "ok-spa":
                     status, detail = sp_runtime.run_step(step, prefix, stop_flag)
+                elif tool == "maa-petit":
+                    status, detail = petit_runtime.run_step(step, prefix, stop_flag)
                 else:
                     status, detail = "failed", f"不支持的工具类型：{tool}"
             except Exception as exc:

@@ -102,7 +102,9 @@ export const NodeConfigPanel: React.FC<Props> = ({
         ? 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/20 dark:text-sky-200 dark:border-sky-500/30'
         : step.tool === 'ok-spa'
           ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/20 dark:text-amber-200 dark:border-amber-500/30'
-          : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
+          : step.tool === 'maa-petit'
+            ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-200 dark:border-emerald-500/30'
+            : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
 
   const content = (
     <div className="flex h-full flex-col">
@@ -117,7 +119,9 @@ export const NodeConfigPanel: React.FC<Props> = ({
                   ? '蓝原'
                   : step.tool === 'ok-spa'
                     ? '白银'
-                    : '通用'}
+                    : step.tool === 'maa-petit'
+                      ? '星布'
+                      : '通用'}
             </span>
             <h3 className="truncate text-sm font-bold text-slate-900 dark:text-white">
               {template?.title || step.title || step.task}

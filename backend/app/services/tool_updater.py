@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import zipfile
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -24,6 +25,11 @@ import psutil
 from app.core.events import event_bus
 from app.core.paths import (
     BACKUP_DIR,
+    DOWNLOADS_DIR,
+    MAA_PETIT_CONFIG_DIR,
+    MAA_PETIT_DIR,
+    MAA_PETIT_INTERFACE_FILE,
+    MAA_PETIT_PYTHON,
     OK_AP_APP_DIR,
     OK_AP_CONFIGS_DIR,
     OK_AP_DIR,
@@ -48,6 +54,7 @@ from app.core.storage import storage, utc_now_iso
 from app.services.catalog_service import (
     _read_ap_version,
     _read_nte_version,
+    _read_petit_version,
     _read_sp_version,
     catalog_service,
 )
@@ -91,6 +98,19 @@ TOOL_SPECS: dict[str, dict[str, Any]] = {
         "global_git": "https://github.com/yiboTvT/ok-spa.git",
         "preserved_dirs": ("configs", "reports", "ok_tasks"),
         "pip_args": ["--no-deps"],
+    },
+    "maa-petit": {
+        "name": "星布谷地 (MaaPetit)",
+        "mode": "release_zip",
+        "repo": "architect9331/MaaPetit",
+        "install_dir": MAA_PETIT_DIR,
+        "working_dir": MAA_PETIT_DIR,
+        "configs_dir": MAA_PETIT_CONFIG_DIR,
+        "python_exe": MAA_PETIT_PYTHON,
+        "cnb_git": None,
+        "global_git": None,
+        "asset_suffix": "-win-x86_64.zip",
+        "preserved_dirs": ("config", "logs"),
     },
 }
 
@@ -233,13 +253,17 @@ class ToolUpdaterService:
         reg = _read_registry().get(tool_id) or {}
         py_exe: Path = spec["python_exe"]
         work_dir: Path = spec["working_dir"]
-        installed = py_exe.is_file() and (work_dir / "main.py").is_file()
-        if tool_id == "ok-nte":
-            ver = _read_nte_version()
-        elif tool_id == "ok-ap":
-            ver = _read_ap_version()
+        if tool_id == "maa-petit":
+            installed = py_exe.is_file() and MAA_PETIT_INTERFACE_FILE.is_file()
+            ver = _read_petit_version()
         else:
-            ver = _read_sp_version()
+            installed = py_exe.is_file() and (work_dir / "main.py").is_file()
+            if tool_id == "ok-nte":
+                ver = _read_nte_version()
+            elif tool_id == "ok-ap":
+                ver = _read_ap_version()
+            else:
+                ver = _read_sp_version()
         latest = reg.get("latest_version")
         return {
             "id": tool_id,
@@ -259,7 +283,12 @@ class ToolUpdaterService:
         }
 
     def list_tools(self) -> list[dict[str, Any]]:
-        return [self._local_info("ok-nte"), self._local_info("ok-ap"), self._local_info("ok-spa")]
+        return [
+            self._local_info("ok-nte"),
+            self._local_info("ok-ap"),
+            self._local_info("ok-spa"),
+            self._local_info("maa-petit"),
+        ]
 
     def check_update(self, tool_id: str) -> dict[str, Any]:
         if tool_id not in TOOL_SPECS:
@@ -278,9 +307,27 @@ class ToolUpdaterService:
         published_at = None
         try:
             with _http_client(timeout=15.0) as client:
+                rel = None
                 resp = client.get(f"https://api.github.com/repos/{spec['repo']}/releases/latest")
                 if resp.status_code == 200:
                     rel = resp.json()
+                else:
+                    list_resp = client.get(f"https://api.github.com/repos/{spec['repo']}/releases?per_page=10")
+                    if list_resp.status_code == 200:
+                        rels = [r for r in (list_resp.json() or []) if not r.get("draft")]
+                        stable = [
+                            r
+                            for r in rels
+                            if not r.get("prerelease")
+                            and not re.search(r"-(?:alpha|beta|rc)", str(r.get("tag_name") or ""), re.I)
+                        ]
+                        non_beta = [
+                            r
+                            for r in rels
+                            if not re.search(r"-(?:alpha|beta|rc)", str(r.get("tag_name") or ""), re.I)
+                        ]
+                        rel = (stable or non_beta or rels or [None])[0]
+                if isinstance(rel, dict):
                     gh_ver = str(rel.get("tag_name") or "").strip()
                     release_notes = str(rel.get("body") or "")[:4000]
                     release_url = str(rel.get("html_url") or release_url)
@@ -290,11 +337,11 @@ class ToolUpdaterService:
 
         candidates = [v for v in (git_ver, gh_ver) if v]
         if not candidates:
-            raise RuntimeError("检查更新失败：无法连接 CNB 镜像与 GitHub，请检查网络或代理设置。")
+            raise RuntimeError("检查更新失败：无法连接更新源，请检查网络或代理设置。")
         latest_ver = max(candidates, key=_ver_tuple)
         if not release_notes:
-            source = spec.get("cnb_git") or spec.get("global_git")
-            release_notes = f"通过 Git 更新源 ({source}) 检测到最新版本 {latest_ver}。"
+            source = spec.get("cnb_git") or spec.get("global_git") or release_url
+            release_notes = f"检测到最新版本 {latest_ver}（来源：{source}）。"
 
         reg = _read_registry()
         entry = reg.get(tool_id) or {}
@@ -519,9 +566,157 @@ class ToolUpdaterService:
 
         return str(target_ver)
 
+    def _upgrade_release_zip(self, tool_id: str, job: dict[str, Any]) -> str:
+        spec = TOOL_SPECS[tool_id]
+        repo = spec["repo"]
+        suffix = spec.get("asset_suffix") or "-win-x86_64.zip"
+        install_dir: Path = spec["install_dir"]
+        preserved: tuple[str, ...] = spec["preserved_dirs"]
+
+        self._emit_progress(job, "checking", 10.0, "正在查询 GitHub 最新正式版本...")
+        target_ver = (job.get("target_version") or "").strip()
+        tag = target_ver
+        asset_name = ""
+        dl_url = ""
+        total_size = 0
+
+        api_url = (
+            f"https://api.github.com/repos/{repo}/releases/tags/{target_ver}"
+            if target_ver
+            else f"https://api.github.com/repos/{repo}/releases/latest"
+        )
+        with _http_client(timeout=25.0) as client:
+            rel = None
+            resp = client.get(api_url)
+            if resp.status_code == 200:
+                rel = resp.json()
+            elif not target_ver:
+                list_resp = client.get(f"https://api.github.com/repos/{repo}/releases?per_page=10")
+                if list_resp.status_code == 200:
+                    rels = [r for r in (list_resp.json() or []) if not r.get("draft")]
+                    non_beta = [
+                        r
+                        for r in rels
+                        if not re.search(r"-(?:alpha|beta|rc)", str(r.get("tag_name") or ""), re.I)
+                    ]
+                    rel = (non_beta or rels or [None])[0]
+            if isinstance(rel, dict):
+                tag = str(rel.get("tag_name") or target_ver or "").strip()
+                assets = rel.get("assets") or []
+                asset = next(
+                    (
+                        a
+                        for a in assets
+                        if str(a.get("name") or "").endswith(suffix)
+                        and ".patch." not in str(a.get("name") or "")
+                    ),
+                    None,
+                )
+                if asset and asset.get("browser_download_url"):
+                    asset_name = str(asset["name"])
+                    dl_url = str(asset["browser_download_url"])
+                    total_size = int(asset.get("size") or 0)
+            elif tag:
+                prefix = repo.split("/")[-1]
+                asset_name = f"{prefix}-{tag}{suffix}"
+                dl_url = f"https://github.com/{repo}/releases/download/{tag}/{asset_name}"
+
+        if not tag or not dl_url:
+            raise RuntimeError(f"未能定位 {repo} 的安装包（版本：{tag or 'latest'}）。")
+
+        job["target_version"] = tag
+
+        # 1. Backup preserved user directories
+        self._emit_progress(job, "backing_up", 18.0, "正在备份现有配置...")
+        backup_root = BACKUP_DIR / f"{tool_id}-{job['id']}"
+        backup_root.mkdir(parents=True, exist_ok=True)
+        for sub in preserved:
+            src = install_dir / sub
+            if src.is_dir():
+                shutil.copytree(src, backup_root / sub, dirs_exist_ok=True)
+
+        # 2. Download zip into .tools/downloads/
+        DOWNLOADS_DIR.mkdir(parents=True, exist_ok=True)
+        zip_path = DOWNLOADS_DIR / asset_name
+        if not (zip_path.is_file() and total_size > 0 and zip_path.stat().st_size == total_size):
+            tmp_zip = zip_path.with_suffix(".zip.part")
+            self._emit_progress(job, "downloading", 25.0, f"正在下载 {asset_name}...")
+            downloaded = 0
+            last_emit = 0.0
+            with _http_client(timeout=300.0) as client:
+                with client.stream("GET", dl_url) as stream:
+                    stream.raise_for_status()
+                    content_len = int(stream.headers.get("content-length") or total_size or 0)
+                    with tmp_zip.open("wb") as fp:
+                        for chunk in stream.iter_bytes(chunk_size=256 * 1024):
+                            fp.write(chunk)
+                            downloaded += len(chunk)
+                            if content_len > 0:
+                                pct = 25.0 + 45.0 * min(1.0, downloaded / content_len)
+                                if pct - last_emit >= 3.0:
+                                    last_emit = pct
+                                    self._emit_progress(
+                                        job,
+                                        "downloading",
+                                        pct,
+                                        f"正在下载 {asset_name} ({downloaded / 1048576:.1f}/{content_len / 1048576:.1f} MB)...",
+                                    )
+            tmp_zip.replace(zip_path)
+
+        # 3. Extract and update in-place inside fixed directory
+        stage_dir = BACKUP_DIR / f"stage-{tool_id}-{job['id']}"
+        if stage_dir.exists():
+            shutil.rmtree(stage_dir, ignore_errors=True)
+        stage_dir.mkdir(parents=True, exist_ok=True)
+
+        try:
+            self._emit_progress(job, "extracting", 75.0, f"正在解压并原地更新 {install_dir.name}...")
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                zf.extractall(stage_dir)
+
+            entries = list(stage_dir.iterdir())
+            src_root = (
+                entries[0]
+                if len(entries) == 1 and entries[0].is_dir() and (entries[0] / "interface.json").is_file()
+                else stage_dir
+            )
+
+            install_dir.mkdir(parents=True, exist_ok=True)
+            skip_names = set(preserved)
+            for item in list(install_dir.iterdir()):
+                if item.name in skip_names:
+                    continue
+                if item.is_dir():
+                    shutil.rmtree(item)
+                else:
+                    item.unlink(missing_ok=True)
+
+            for item in src_root.iterdir():
+                if item.name in skip_names and (install_dir / item.name).exists():
+                    continue
+                dest = install_dir / item.name
+                if item.is_dir():
+                    shutil.copytree(item, dest, dirs_exist_ok=True)
+                else:
+                    shutil.copy2(item, dest)
+        except Exception:
+            for sub in preserved:
+                bsub = backup_root / sub
+                if bsub.is_dir():
+                    shutil.copytree(bsub, install_dir / sub, dirs_exist_ok=True)
+            raise
+        finally:
+            shutil.rmtree(stage_dir, ignore_errors=True)
+
+        return tag
+
     def _run_upgrade_job(self, tool_id: str, job: dict[str, Any]) -> None:
         try:
-            new_ver = self._upgrade_git_source(tool_id, job)
+            spec = TOOL_SPECS[tool_id]
+            if spec.get("mode") == "release_zip":
+                new_ver = self._upgrade_release_zip(tool_id, job)
+            else:
+                new_ver = self._upgrade_git_source(tool_id, job)
             self._emit_progress(job, "refreshing_catalog", 94.0, "升级完成，正在重新扫描全部功能节点...")
             catalog_service.refresh_tool(tool_id)
 
@@ -537,7 +732,7 @@ class ToolUpdaterService:
                 stage="completed",
                 progress=100.0,
                 target_version=new_ver,
-                message=f"已通过 Git 原地升级到 {new_ver}，全量节点目录已刷新。",
+                message=f"已更新到 {new_ver}，任务列表已刷新。",
                 finished_at=utc_now_iso(),
             )
             storage.save_tool_job(job)

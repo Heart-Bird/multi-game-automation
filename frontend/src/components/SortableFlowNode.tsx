@@ -96,6 +96,7 @@ export const FlowNodeCardView: React.FC<CardContentProps> = ({
   const isNte = step.tool === 'ok-nte'
   const isAp = step.tool === 'ok-ap'
   const isSpa = step.tool === 'ok-spa'
+  const isPetit = step.tool === 'maa-petit'
 
   const stripe = isNte
     ? 'from-indigo-500 to-violet-500'
@@ -103,7 +104,9 @@ export const FlowNodeCardView: React.FC<CardContentProps> = ({
       ? 'from-sky-500 to-cyan-500'
       : isSpa
         ? 'from-amber-500 to-orange-500'
-        : 'from-slate-400 to-slate-500'
+        : isPetit
+          ? 'from-emerald-500 to-teal-500'
+          : 'from-slate-400 to-slate-500'
 
   const toolPill = isNte
     ? 'bg-indigo-50 text-indigo-700 border-indigo-200/80 dark:bg-indigo-500/20 dark:text-indigo-200 dark:border-indigo-500/30'
@@ -111,7 +114,9 @@ export const FlowNodeCardView: React.FC<CardContentProps> = ({
       ? 'bg-sky-50 text-sky-700 border-sky-200/80 dark:bg-sky-500/20 dark:text-sky-200 dark:border-sky-500/30'
       : isSpa
         ? 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-amber-500/20 dark:text-amber-200 dark:border-amber-500/30'
-        : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
+        : isPetit
+          ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-500/20 dark:text-emerald-200 dark:border-emerald-500/30'
+          : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
 
   const desc = template?.description && template.description !== template.title ? template.description : ''
 
@@ -144,7 +149,7 @@ export const FlowNodeCardView: React.FC<CardContentProps> = ({
         <button type="button" onClick={onSelect} className="min-w-0 flex-1 text-left">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${toolPill}`}>
-              {isNte ? '异环' : isAp ? '蓝原' : isSpa ? '白银' : '通用'}
+              {isNte ? '异环' : isAp ? '蓝原' : isSpa ? '白银' : isPetit ? '星布' : '通用'}
             </span>
             <span className="text-sm font-bold text-slate-800 dark:text-slate-100">
               {template?.title || step.title || step.task}
