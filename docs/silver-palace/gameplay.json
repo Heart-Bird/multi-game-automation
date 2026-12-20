@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-20T22:25:00+08:00",
+  "updated_at": "2026-12-20T22:54:00+08:00",
   "game": {
     "id": "silver-palace",
     "name_zh": "白银之城",
@@ -71,8 +71,55 @@
       "redvine": ["Esc", "城中动向", "万能事务", "红藤秘弈", "快速移动", "牌桌方向 W", "F"],
       "coffeehouse": ["Esc", "城中动向", "万能事务", "咖啡工坊", "快速移动", "接待处方向", "F"],
       "roam_rewards": ["Esc", "待办事项", "城中漫游"],
-      "training": ["待办事项", "漫游", "历练"]
+      "training": ["Esc", "待办事项", "历练"],
+      "cultivation_target": ["Esc", "待办事项", "顶部「历练」", "左栏「培养目标」"]
     }
+  },
+  "cultivation_target": {
+    "name": "培养目标 / 培养还需获取资源",
+    "entry": ["Esc", "待办事项", "顶部「历练」", "左栏「培养目标」"],
+    "entry_note": "主菜单的「角色」不是这个入口；主菜单的「待办事项」会打开带顶部标签的面板，选择「历练」后左栏「培养目标」",
+    "observed_at": "2026-12-20T22:48:00+08:00",
+    "client_version": "1.0.0.36",
+    "observed_state": {"target": "汀思黎", "stamina": "59/240", "filter_on": true},
+    "ui": {
+      "top_tabs": ["城中漫游", "历练", "希尔伯特旅馆", "假想实验", "作战范式"],
+      "left_entries": ["培养目标", "日常筹备", "潜质探索", "行装整顿", "手法积累", "重案回顾"],
+      "heading": "培养还需获取资源",
+      "filter": "仅显示当前危情等级所需材料",
+      "buttons": ["前往", "更换培养目标", "取消培养目标"],
+      "material_sections": ["通用材料", "阅历材料", "手法钻研材料"]
+    },
+    "observed_rows_filter_on": [
+      {"source": "实战锻炼", "kind": "training", "missing": [45], "stamina": 30},
+      {"source": "纯化实验", "kind": "training", "missing": [6], "stamina": 30},
+      {"source": "于采集区获取", "kind": "non_stamina_source", "missing": [11], "stamina": null},
+      {"source": "大世界击败【公司安保部】类敌人后获取", "kind": "non_stamina_source", "missing": [8], "stamina": null},
+      {"source": "护卫的刚韧", "kind": "training", "missing": [33, 37, 1], "stamina": 30},
+      {"source": "告别与焚毁", "kind": "training_with_weekly_limit_hint", "missing": [2], "stamina": 60, "note": "其后/其前紧邻「本周剩余收取奖励次数：1/3」提示"}
+    ],
+    "observed_rows_filter_off": [
+      {"source": "资金筹集", "kind": "training", "section": "通用材料", "missing": [1766480], "stamina": 30},
+      {"source": "实战锻炼", "kind": "training", "section": "阅历材料", "missing": [407], "stamina": 30},
+      {"source": "纯化实验", "kind": "training", "section": "阅历材料", "missing": [46], "stamina": 30},
+      {"source": "于采集区获取", "kind": "non_stamina_source", "missing": [86], "stamina": null},
+      {"source": "大世界击败【公司安保部】类敌人后获取", "kind": "non_stamina_source", "missing": [8, 13, 5], "stamina": null},
+      {"source": "护卫的刚韧", "kind": "training", "section": "手法钻研材料", "missing": [33, 37, 42, 66], "stamina": 30},
+      {"source": "告别与焚毁", "kind": "training_with_weekly_limit_hint", "missing": [50], "stamina": 60}
+    ],
+    "filter_observation": "关闭「仅显示当前危情等级所需材料」后会多出通用材料→资金筹集，并显著增大其他缺口；记录时已恢复为开启。数量是当时库存/进度快照，不是固定数值。",
+    "actions": {
+      "go": "在「实战锻炼」行点击「前往」→ 打开世界地图，右侧显示实战锻炼、爵区莫戈街福荣区、可获得奖励、消耗精力 30、快速移动。未点击「快速移动」/未进入战斗/未消耗体力；Esc 回到培养目标页。",
+      "change_target": "点击「更换培养目标」→ 打开「角色培养」页面（已拥有/未拥有、等级筛选排序、当前目标高亮，右侧按「阅历材料」「手法钻研材料」显示图标与缺口数量，右下「取消培养目标」）。未选择其他角色，Esc 返回后仍是汀思黎。",
+      "filter_toggle": "开关仅影响显示；本次已开启并恢复为开启状态。"
+    },
+    "unverified": [
+      "选择其他角色是立即生效还是需要确认/取消培养目标",
+      "开关状态是否在重开客户端后保持",
+      "点击快速移动 → 进入历练 → 战斗/结算是否能由现有 AutoTrainingTask 接管",
+      "同一来源多材料图标时优先度如何计算"
+    ],
+    "automation": {"implemented": false, "platform_task": null, "live_verified": false}
   },
   "activities": [
     {
@@ -139,7 +186,7 @@
     {
       "id": "training",
       "name": "自动历练",
-      "entry": ["待办事项", "漫游", "历练", "选择分类", "选择副本"],
+      "entry": ["Esc", "待办事项", "历练", "选择分类", "选择副本"],
       "consumes": ["stamina"],
       "automation": {
         "platform_task": "AutoTrainingTask",
@@ -158,6 +205,7 @@
       "details": [
         "默认未选择副本，不会运行",
         "自动进入副本、选最高已解锁难度、战斗、核对领奖；不选队、不买体力",
+        "「待办事项 → 历练」左栏还有「培养目标」，会列出当前目标缺少的材料及可直接前往的来源（见 cultivation_target）",
         "上游文档明确：目前只有离线测试，尚未完成真机端到端验证"
       ],
       "evidence": "upstream-doc"
@@ -301,7 +349,9 @@
     "登录后不能只看登录画面消失，必须等到 H+Alt 主界面可读",
     "OK-SPA v0.15.8 的 quick_launch 改为操作官方启动器 UI，必须保留本仓库 legacy 直接启动实现",
     "咖啡工坊 v0.15.8 自动入口、自动历练均未在本机实跑",
-    "红藤领奖提示实见「消耗：40」，与上游文档「每次 5」不一致，需以游戏界面核对实际行程扣除"
+    "红藤领奖提示实见「消耗：40」，与上游文档「每次 5」不一致，需以游戏界面核对实际行程扣除",
+    "培养目标/缺料列表包含历练副本、采集区、大世界敌人、带周次数限制等不同来源，需过滤后才能作为清体力目标",
+    "培养目标驱动的清体力尚未实现；只完成了界面入口、缺料列表、前往按钮和更换目标页的调查"
   ],
   "external_research": [
     {
@@ -339,19 +389,43 @@
       "uses_cultivation_target_or_material_gaps": false
     }
   ],
+  "unpacking_probe": {
+    "status": "blocked_on_key_not_attempted",
+    "engine": "Unreal Engine 5.4",
+    "observed_packages": [
+      "SilverPalace/Content/Paks/pakchunk0-Project-WindowsClient.{ucas,pak,utoc}",
+      "SilverPalace/Saved/PersistentDownloadDir/Paks (many numbered hot-update dirs)"
+    ],
+    "observed_file_counts": {"pak": 875, "utoc": 842, "ucas": 842},
+    "findings": [
+      "文件头不是标准可直读的明文形式；外部资料称使用自定义 AES/BLAKE3 派生 key、诱饵 KeyStore，需要匹配版本的 key/keychain",
+      "社区工具 sp-dumper（https://git.nekolab.app/jokelbaf/sp-dumper）可 dump tables/textmaps/grouped，README 要求 --aes-key 为 32 字节十六进制（可多个），依赖 Python >= 3.13、自定义 repak/uasset-parser fork",
+      "已只读克隆到临时目录并阅读 README/source；没有可用 keychain，未运行解包、未修改游戏文件",
+      "游戏内培养目标页已直接提供缺料→来源→前往，因此解包不是下一步的前置条件"
+    ],
+    "next_if_needed": "取得对应版本 key/keychain 后只在临时目录解包 tables/textmaps/grouped，优先看 dungeons、characters、items 及培养目标配置；不要注入或修改运行中的游戏"
+  },
   "ideas": [
     {
       "id": "cultivation_target_stamina",
       "title": "按当前培养目标与缺料自动清体力",
-      "status": "not_implemented",
+      "status": "ui_investigated_not_implemented",
       "proposal": "22:00 后若体力还有剩余，读取当前培养目标 → 看缺什么材料 → 选对应历练副本 → 走预算/倍率执行层消耗剩余体力。",
-      "external_prior_art": "未找到读取培养目标或缺少材料的公开自动化实现；现有项目都要求手动预选副本。",
+      "ui_finding": "2026-12-20 实机确认：Esc → 待办事项 → 历练 → 左栏「培养目标」已经显示「培养还需获取资源」：每行给出缺料数量、历练副本名、消耗精力 30/60 和「前往」按钮；也有采集区、大世界敌人等非体力来源。切换「仅显示当前危情等级所需材料」会过滤内容。",
+      "external_prior_art": "公开项目中未找到读取培养目标或缺少材料的自动化；现有项目都要求手动预选副本。但游戏自身已经提供本想法所需的缺料→来源映射。",
       "open_questions": [
-        "缺料页是否支持「前往/获取」直接跳到副本；若否需维护材料→副本映射表",
-        "哪些材料能通过历练获得；是否排除采集/商店/活动/周本材料",
-        "多个缺口时的优先级；是否受每日/每周次数限制",
+        "选择其他角色是立即生效还是需要确认/取消培养目标",
+        "开关状态是否在重开客户端后保持",
+        "多个缺口时优先选哪一行；是否把『仅显示当前危情等级所需材料』开启作为边界",
+        "如何过滤『于采集区获取』『大世界击败…获取』『本周剩余收取奖励次数 1/3』等非纯体力来源",
+        "点击前往 → 地图快速移动 → 找入口 → 进入历练 → 战斗/结算是否可以由现有 AutoTrainingTask 接管；点击快速移动以后是否还需要原版地图导航",
         "22:00 是否太晚；是否要按阈值或更早触发",
-        "是否需要先验证自动历练的真实机器可运行性"
+        "自动历练本身尚未在本机实跑，需先小预算验证"
+      ],
+      "possible_implementation": [
+        "读取培养目标页的缺料行，仅保留带消耗精力(30/60)且不含周次数限制的行",
+        "在已显示的『前往』按钮上操作，或者按行中的副本名配置 AutoTrainingTask",
+        "复用现有的体力预算、倍率、结算回执核验；未确认的领奖不得重试"
       ]
     }
   ],
