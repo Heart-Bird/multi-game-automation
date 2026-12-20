@@ -215,6 +215,109 @@ def _install_cardgame_policy():
     cg.CardGameRunner._mga_policy_installed = True
 
 
+def _install_estate_policy():
+    """Accept the current game's actual post-claim balance as the receipt.
+
+    Game 1.0.0.36 credits the previewed income but immediately restarts
+    accumulation: the button still says "当前可领取", the amounts show the
+    newly accrued small values and no cooldown timer appears.  Upstream's
+    fail-closed rule only accepts a zero amount plus a visible cooldown, so the
+    receipt is never confirmed even though the wallet was credited.
+
+    Keep the upstream exact/one-extra checks; add a narrow fallback that
+    requires the wallet to have grown by (at least) both previewed amounts on
+    a stable estate page with the same production rate.  Small excess comes
+    from OCR/rounding or the few seconds between preview and click.
+    """
+    from src.estate import (
+        CITY, ESC, ESTATE, MENU, UNKNOWN, EstateAction, EstateRun, delta,
+    )
+
+    if getattr(EstateRun, "_mga_policy_installed", False):
+        return
+
+    original_verify = EstateRun._verify
+
+    def patched_verify(self, reading, prev, now):
+        action = original_verify(self, reading, prev, now)
+        if action is not None or self.finished:
+            return action
+        view = reading.view
+        old = self.before
+        if old is None or old.page != ESTATE or view.page != ESTATE:
+            return None
+        if view.conflict or view.rate != old.rate:
+            return None
+        change = delta(old, view)
+        if None in change or None in old.amount or None in view.balance:
+            return None
+        for change_value, amount, rate in zip(change, old.amount, old.rate):
+            if amount <= 0 or change_value < amount:
+                return None
+            # Allow a few seconds' worth of accrual or an OCR ±1.
+            tolerance = max(5, int((rate or 0) * 0.15 + 0.999))
+            if change_value > amount + tolerance:
+                return None
+        self.notes.append(
+            "Ordinary income "
+            + " / ".join(f"{v:,}" for v in old.amount)
+            + " credited; balance "
+            + " / ".join(f"{v:,}" for v in old.balance)
+            + " -> "
+            + " / ".join(f"{v:,}" for v in view.balance)
+            + "; game resumed accruing immediately (no cooldown shown)."
+        )
+        self.pending = None
+        self.after = view
+        self.confirmed = True
+        self.outcome = "verified"
+        return self._leave(now)
+
+    EstateRun._verify = patched_verify
+
+    original_recover = EstateRun._recover
+
+    def patched_recover(self, reading, now):
+        action = original_recover(self, reading, now)
+        if action is not None or not self.returning:
+            return action
+        if self.finished or self.expected not in (CITY, MENU):
+            return None
+        # After an estate visit the city page can still be in a transition
+        # when the state machine sends its next Esc; that key may be ignored
+        # and the task then waits forever for MENU.  Retry a blind Esc every
+        # few seconds while returning, just like upstream does at startup.
+        next_at = getattr(self, "_mga_return_retry_at", None)
+        if next_at is None or getattr(self, "_mga_return_expected", None) != self.expected:
+            self._mga_return_retry_at = now + self.recover_after
+            self._mga_return_expected = self.expected
+            return None
+        if now < next_at:
+            return None
+        self._mga_return_retry_at = now + self.recover_after
+        return self._send(EstateAction("key", ESC, source=UNKNOWN))
+
+    EstateRun._recover = patched_recover
+
+    from src.tasks.AutoEstateTask import AutoEstateTask
+
+    if not getattr(AutoEstateTask, "_mga_return_delay", False):
+        original_send = AutoEstateTask._send
+
+        def patched_send(self, action):
+            original_send(self, action)
+            # The game ignores a quick second Esc while the city/menu screen
+            # is still transitioning.  Give each return step a little time to
+            # settle before the state machine sends the next one.
+            if action.kind == "key" and action.source in (CITY, MENU, UNKNOWN):
+                self.sleep(1.5)
+
+        AutoEstateTask._send = patched_send
+        AutoEstateTask._mga_return_delay = True
+
+    EstateRun._mga_policy_installed = True
+
+
 def _install_start_task():
     """Register the lifecycle task that clicks the login screen and waits."""
     from ok.task.exceptions import TaskDisabledException
@@ -238,6 +341,15 @@ def _install_start_task():
             while True:
                 if self.exit_is_set():
                     raise TaskDisabledException()
+                # OK-SPA 3.x keeps the last frame in executor.frame; OCR alone
+                # does not advance it.  Long-running wait loops (outside the
+                # normal task dispatcher) must refresh explicitly.
+                try:
+                    self.next_frame()
+                except TaskDisabledException:
+                    raise
+                except Exception:
+                    pass
                 kwargs = {}
                 if region is not None:
                     kwargs = dict(
@@ -400,8 +512,59 @@ def _install_start_task():
                 self._enter_redvine()
                 self.info_set("Task Result", "已登录并进入红藤秘弈。")
             else:
-                self.info_set("Task Result", message)
+                # A login screen can vanish well before the world HUD is
+                # interactive (shader compilation / loading).  Starting the
+                # daily task during that gap sends its first Esc at the wrong
+                # moment and leaves it waiting on a MENU that never opens.
+                # Only hand over after the main-world wheel is visible.
+                self._wait_world_hud()
+                self.info_set("Task Result", "已确认游戏主界面。")
             return True
+
+        def _wait_world_hud(self, timeout=240.0):
+            deadline = time.monotonic() + timeout
+            last_focus = 0.0
+            last_log = 0.0
+            while time.monotonic() < deadline:
+                if self.exit_is_set():
+                    raise TaskDisabledException()
+                now = time.monotonic()
+                if now - last_focus >= 3:
+                    focus_game_window()
+                    last_focus = now
+                self._handle_update_restart()
+                frame = self.next_frame()
+                boxes = []
+                if frame is not None:
+                    try:
+                        boxes = self.ocr(
+                            match=["功能轮盘", "Alt", "H"],
+                            threshold=0.35, frame=frame,
+                        ) or []
+                    except TaskDisabledException:
+                        raise
+                    except Exception:
+                        boxes = []
+                names = [str(getattr(box, "name", "")) for box in boxes]
+                if now - last_log >= 5:
+                    shape = (
+                        f"{frame.shape[1]}x{frame.shape[0]}"
+                        if frame is not None else "None"
+                    )
+                    self.log_info(
+                        "等待主界面 OCR: "
+                        + (", ".join(names) or "无匹配")
+                        + " frame=" + shape,
+                        notify=False,
+                    )
+                    last_log = now
+                if "功能轮盘" in names or ("Alt" in names and "H" in names):
+                    self.sleep(1.5)
+                    return
+                self.sleep(0.8)
+            raise RuntimeError(
+                "登录后未检测到游戏主界面（功能轮盘），暂不能交给后续任务。"
+            )
 
         def run(self):
             fresh = os.environ.get("SP_FRESH_LAUNCH") == "1"
@@ -430,7 +593,20 @@ def _install_start_task():
                     raise
                 except Exception:
                     box = None
-                if not box and not clicked_at:
+                one_click = None
+                if not box:
+                    # Game 1.0.0.36+ shows a "一键登录" dialog after the
+                    # top-right "登入" entry.  Its layout differs from the old
+                    # login_title template, so click the OCR target directly.
+                    try:
+                        one_click = self._find_text(
+                            ["一键登录"], timeout=0.0, threshold=0.5,
+                        )
+                    except TaskDisabledException:
+                        raise
+                    except Exception:
+                        one_click = None
+                if not box and not one_click and not clicked_at:
                     # The quick launcher can land on the game's title screen
                     # (top-right "登入"/"登录"), while LOGIN_TEMPLATE only
                     # matches the screen after entering the account login.
@@ -453,7 +629,16 @@ def _install_start_task():
                             self.log_info("已点击标题画面的登录入口。", notify=False)
                         self.sleep(1)
                         continue
-                if box:
+                if one_click is not None:
+                    absent_since = None
+                    if self._is_foreground() and (
+                        not clicked_at or now - clicked_at >= 10
+                    ):
+                        self.click_box(one_click, after_sleep=0.1)
+                        clicked_at = time.monotonic()
+                        self.info_set("Task Result", "已点击一键登录，等待进入游戏。")
+                        self.log_info("已点击一键登录，等待进入游戏。", notify=False)
+                elif box:
                     absent_since = None
                     if self._is_foreground() and now - clicked_at >= 10:
                         self.click_relative(*LOGIN_CLICK_POINT, after_sleep=0.1)
@@ -530,6 +715,8 @@ def main() -> int:
             _install_start_task()
         elif target_key == "AutoCardGameTask":
             _install_cardgame_policy()
+        elif target_key in ("AutoDailyTask", "AutoEstateTask"):
+            _install_estate_policy()
 
         settings = dict(config)
         settings.pop("gui", None)

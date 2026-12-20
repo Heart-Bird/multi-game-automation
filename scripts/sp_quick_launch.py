@@ -42,8 +42,14 @@ def main() -> int:
     working_dir = Path.cwd().resolve()
     if str(working_dir) not in sys.path:
         sys.path.insert(0, str(working_dir))
+    scripts_dir = Path(__file__).resolve().parent
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
 
-    from src.quick_launch import (
+    # OK-SPA v0.15.8 replaced the direct launcher handshake with official
+    # launcher UI automation.  The twin host launches games without the
+    # launcher UI, so keep using the working direct handshake from v0.15.1.
+    from sp_quick_launch_legacy import (
         SHIPPING_EXE_NAME,
         discover_game_exe,
         launch_game,

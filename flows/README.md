@@ -39,7 +39,7 @@ python -B scripts/run_flow.py --task ap.orders
 
 ## 白银之城每日 Flow
 
-[白银之城流程](sp-daily.json) 基于 OK-SPA（[yiboTvT/ok-spa](https://github.com/yiboTvT/ok-spa)）执行：先恢复/快速启动游戏并处理登录画面，再运行一键日常（含城市地产与免费奖励）、咖啡工坊、红藤卡牌，最后关闭游戏。默认会实际领取奖励；如只想预览，请在平台节点配置中把 `Read Only (No Claim)` 改回 `true`。
+[白银之城流程](sp-daily.json) 基于 OK-SPA（[yiboTvT/ok-spa](https://github.com/yiboTvT/ok-spa)）执行：先恢复/快速启动游戏并处理登录画面，再运行一键日常（当前为城市地产收益 + 城中漫游奖励），最后关闭游戏。城市地产启用了 `Accept One Extra Column`（兼容游戏到账比预告多 1 的取整差）；领取后若冷却中则安全跳过。侦探行令、阶段计划因当前游戏版本的菜单模板识别不稳定，已关闭；咖啡工坊和红藤卡牌是需要手动入口、会消耗资源的可选玩法，也已从日常流程中移出。需要时请单独运行相应任务，红藤可使用[专用流程](sp-cardgame.json)。默认会实际领取奖励；如只想预览，请在平台节点配置中把 `Read Only (No Claim)` 改回 `true`。
 
 可在网页控制台「工具」页一键下载/升级 OK-SPA（源码模式，依赖安装在 `.tools/OK-SPA/venv`），然后在「编排」页运行该 Flow。需要 Windows x64、Python 3.12、简体中文 16:9 客户端；建议在分身的管理员终端执行。游戏路径可在「工具」页的「白银之城游戏路径」填写 Shipping.exe 或游戏根目录，留空时由 OK-SPA 自动查找。
 
