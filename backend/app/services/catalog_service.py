@@ -341,6 +341,26 @@ def _sp_extra_nodes() -> list[dict[str, Any]]:
             "fields": [],
             "default_timeout_sec": 60,
         },
+        {
+            "id": "ok-spa:sp.target_training",
+            "tool_id": "ok-spa",
+            "task_key": "sp.target_training",
+            "class_name": "SpCultivationStaminaTask",
+            "title": "按培养目标清体力",
+            "description": "Esc → 待办事项 → 历练 → 培养目标，读取「培养还需获取资源」，选择首个可见的普通历练副本，再交给 AutoTrainingTask 自动进入、战斗并核对领奖。默认直到体力不足，1x；不买体力、不进采集区或周本。",
+            "category": "custom",
+            "config_file": None,
+            "default_config": {
+                "Training Mode": "Until Stamina Runs Out",
+                "Training Runs": 3,
+                "Training Claim Multiplier": "1x",
+                "Training Combat Timeout (s)": 300,
+                "Dry Run": False,
+            },
+            "saved_config": {},
+            "fields": [],
+            "default_timeout_sec": 1800,
+        },
     ]
 
 

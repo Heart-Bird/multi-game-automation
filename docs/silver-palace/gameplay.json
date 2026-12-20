@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-20T22:54:00+08:00",
+  "updated_at": "2026-12-20T23:40:00+08:00",
   "game": {
     "id": "silver-palace",
     "name_zh": "白银之城",
@@ -119,7 +119,23 @@
       "点击快速移动 → 进入历练 → 战斗/结算是否能由现有 AutoTrainingTask 接管",
       "同一来源多材料图标时优先度如何计算"
     ],
-    "automation": {"implemented": false, "platform_task": null, "live_verified": false}
+    "automation": {
+      "implemented": true,
+      "platform_task": "sp.target_training",
+      "flow": "sp-daily",
+      "class": "SpCultivationStaminaTask",
+      "wrapper_for": "AutoTrainingTask",
+      "live_verified": false,
+      "verified_scope": "dry-run 选择实战锻炼（日常筹备）；真实单步完成到 TrainingFlow.goto_list 并在体力不足 30 时安全 completed（0 场、0 消耗）；每日流程内该步骤两次 completed",
+      "not_verified_scope": "体力 >=30 后的前往/快速移动、寻路、战斗、结算领奖",
+      "config": {"Training Mode": "Until Stamina Runs Out", "Training Claim Multiplier": "1x", "Training Combat Timeout (s)": 300, "time_schedule": "none; runs whenever the daily flow runs"},
+      "selection": "training_options.SUPPORTED_CATEGORIES 内的普通历练副本，取当前可见缺料行里最靠上的一个；跳过采集区/大世界敌人/重案回顾；沿用仅显示当前危情等级开关",
+      "compatibility": [
+        "用全量 OCR 去掉空白后找 center_x>300 的「历练」页签，避免只匹配到左上角面包屑",
+        "包装 training_flow._list_target：1.0.0.36 的价格图标不再匹配 training_catalog_price 模板；其他严格模板验证通过后，用同一卡片的 training_go / training_potential_go / training_gear_go 补一个价格锚点",
+        "真实体力仍由 TrainingRunner/TrainingBudget 读取并核验，未绕过预算"
+      ]
+    }
   },
   "activities": [
     {
@@ -189,12 +205,21 @@
       "entry": ["Esc", "待办事项", "历练", "选择分类", "选择副本"],
       "consumes": ["stamina"],
       "automation": {
-        "platform_task": "AutoTrainingTask",
-        "ok_spa_task": "AutoTrainingTask",
-        "flows": [],
-        "enabled_in_current_flow": false,
+        "platform_task": "sp.target_training",
+        "ok_spa_task": "SpCultivationStaminaTask -> AutoTrainingTask",
+        "wrap_task": "AutoTrainingTask",
+        "flows": ["sp-daily"],
+        "enabled_in_current_flow": true,
         "live_verified": false,
-        "requires_selection": ["Training Dungeon Category", "具体副本"],
+        "verified_scope": "dry-run 选本成功；低体力端到端到 TrainingFlow.goto_list 并安全跳过（0 场、0 消耗）",
+        "not_verified_scope": "体力 >=30 后的前往/快速移动、寻路、战斗、结算、领奖",
+        "flow_config": {
+          "Training Mode": "Until Stamina Runs Out",
+          "Training Claim Multiplier": "1x",
+          "Training Combat Timeout (s)": 300
+        },
+        "selection": "读取培养目标缺料页；用 OK-SPA training_options.SUPPORTED_CATEGORIES 的普通历练名单过滤，取可见行中 y 坐标最小的一个；不选采集区/世界敌人/重案回顾",
+        "requires_selection": ["由 sp.target_training 运行时写入 Training Dungeon Category 和具体副本"],
         "categories_offered": ["日常筹备", "潜质探索", "行装整顿", "手法积累"],
         "excluded_categories": ["重案回顾（需编队）"],
         "modes": ["Until Stamina Runs Out", "Fixed Number of Runs"],
@@ -203,12 +228,13 @@
         "combat_timeout_sec_range": [30, 900]
       },
       "details": [
-        "默认未选择副本，不会运行",
-        "自动进入副本、选最高已解锁难度、战斗、核对领奖；不选队、不买体力",
+        "裸 AutoTrainingTask 默认未选择副本，不会运行；每日流程改由 sp.target_training 动态写入选择",
+        "上游实现会选最高已解锁难度、战斗、核对领奖；不选队、不买体力",
+        "已实跑列表识别与低体力跳过；完整战斗/领奖仍需在 >=30 体力时验证",
         "「待办事项 → 历练」左栏还有「培养目标」，会列出当前目标缺少的材料及可直接前往的来源（见 cultivation_target）",
         "上游文档明确：目前只有离线测试，尚未完成真机端到端验证"
       ],
-      "evidence": "upstream-doc"
+      "evidence": "mixed"
     },
     {
       "id": "coffeehouse",
@@ -302,17 +328,31 @@
             "Read Only (No Claim)": false,
             "Claim Daily Rewards": true
           }
+        },
+        {
+          "task": "sp.target_training",
+          "tool": "ok-spa",
+          "title": "按培养目标清体力",
+          "on_error": "stop",
+          "timeout_sec": 1800,
+          "config_overrides": {
+            "Training Mode": "Until Stamina Runs Out",
+            "Training Runs": 3,
+            "Training Claim Multiplier": "1x",
+            "Training Combat Timeout (s)": 300
+          }
         }
       ],
       "finally": ["sp.close"],
-      "effective_enabled_steps": ["城市地产收益", "城中漫游奖励"],
+      "effective_enabled_steps": ["城市地产收益", "城中漫游奖励", "按培养目标清体力（sp.target_training）"],
       "effective_disabled_steps": ["pass", "plan", "signin", "mail", "training"],
-      "contains": [],
+      "contains": ["sp.target_training"],
       "excludes": ["sp.coffee", "sp.cardgame"],
       "last_verified": {
         "date": "2026-12-20",
-        "run_id": "20261220-194659-ee0bc132",
-        "result": "completed"
+        "run_id": "20261220-232750-f4af373b",
+        "result": "sp.target_training completed（0 场：体力不足 30）；AutoDailyTask 因既有城市地产超时 failed，整条流程未全绿",
+        "last_green_run_id": "20261220-194659-ee0bc132"
       }
     },
     {
@@ -332,12 +372,12 @@
     }
   ],
   "automation_files": [
-    {"path": "scripts/sp_ok_worker.py", "role": "无头任务包装器；SpStartTask 登录/更新提示/主界面/红藤入口；红藤和地产的版本化兼容补丁"},
+    {"path": "scripts/sp_ok_worker.py", "role": "无头任务包装器；SpStartTask 登录/更新提示/主界面/红藤入口；SpCultivationStaminaTask 读培养目标并交给 AutoTrainingTask；红藤、地产和历练的版本化兼容补丁"},
     {"path": "scripts/sp_quick_launch.py", "role": "子会话内快速启动助手；只认当前会话进程，保持握手共享内存存活"},
     {"path": "scripts/sp_quick_launch_legacy.py", "role": "v0.15.1 直接启动握手实现；v0.15.8 官方启动器 UI 路径不适合子会话，故固定使用此实现"},
     {"path": "scripts/sp_session.py", "role": "当前子会话的白银之城进程/窗口辅助"},
     {"path": "scripts/run_flow.py", "role": "旧命令行 Flow 入口；平台运行时由 backend flow_runner_worker 执行"},
-    {"path": "backend/app/services/catalog_service.py", "role": "平台节点与 sp.* 旧别名映射"},
+    {"path": "backend/app/services/catalog_service.py", "role": "平台节点与 sp.* 旧别名映射；注册 sp.target_training 自定义节点"},
     {"path": "backend/app/services/flow_runner_worker.py", "role": "Flow 执行器（retry / finally / run_dir 日志）"},
     {"path": "backend/app/services/twin_controller.py", "role": "子会话 RDP host、代理和 flow 生命周期"},
     {"path": ".tools/OK-SPA/working", "role": "本机 OK-SPA v0.15.8 上游源码和文档（未纳入 git，工具更新会覆盖）"}
@@ -348,10 +388,12 @@
     "红藤：点击「任意处继续」前的变暗提示层会让手牌识别为 0；需先关闭",
     "登录后不能只看登录画面消失，必须等到 H+Alt 主界面可读",
     "OK-SPA v0.15.8 的 quick_launch 改为操作官方启动器 UI，必须保留本仓库 legacy 直接启动实现",
-    "咖啡工坊 v0.15.8 自动入口、自动历练均未在本机实跑",
+    "咖啡工坊 v0.15.8 自动入口未在本机实跑；AutoTrainingTask 已通过 dry-run/低体力入口，完整战斗/领奖仍未实跑",
     "红藤领奖提示实见「消耗：40」，与上游文档「每次 5」不一致，需以游戏界面核对实际行程扣除",
     "培养目标/缺料列表包含历练副本、采集区、大世界敌人、带周次数限制等不同来源，需过滤后才能作为清体力目标",
-    "培养目标驱动的清体力尚未实现；只完成了界面入口、缺料列表、前往按钮和更换目标页的调查"
+    "培养目标清体力已实现并接入 sp-daily（sp.target_training）；完整战斗/领奖未实测",
+    "1.0.0.36 历练卡片价格模板 training_catalog_price 不匹配上游，SpCultivationStaminaTask 在 sp_ok_worker.py 里包装 _list_target 用前往按钮补价格锚点",
+    "AutoDailyTask 城市地产步骤在 2026-12-20 23:18 后两轮中等待 MENU 60 秒超时；延后 15 秒开始曾领取核对成功，但领取后又等待 HOME 60 秒超时；整条每日流程因此未全绿，需另行修复"
   ],
   "external_research": [
     {
@@ -409,30 +451,36 @@
     {
       "id": "cultivation_target_stamina",
       "title": "按当前培养目标与缺料自动清体力",
-      "status": "ui_investigated_not_implemented",
-      "proposal": "22:00 后若体力还有剩余，读取当前培养目标 → 看缺什么材料 → 选对应历练副本 → 走预算/倍率执行层消耗剩余体力。",
+      "status": "implemented_partially_verified",
+      "proposal": "若体力还有剩余，读取当前培养目标 → 看缺什么材料 → 选对应历练副本 → 走预算/倍率执行层消耗剩余体力；当前已接入每日流程，但尚未接固定时段调度。",
       "ui_finding": "2026-12-20 实机确认：Esc → 待办事项 → 历练 → 左栏「培养目标」已经显示「培养还需获取资源」：每行给出缺料数量、历练副本名、消耗精力 30/60 和「前往」按钮；也有采集区、大世界敌人等非体力来源。切换「仅显示当前危情等级所需材料」会过滤内容。",
+      "implementation": "2026-12-20 已实现 sp.target_training → SpCultivationStaminaTask，并加入 sp-daily 的 AutoDailyTask 之后。读取缺料页，按 training_options.SUPPORTED_CATEGORIES 过滤，取最靠上的普通历练副本；写入配置后由 AutoTrainingTask 以 Until Stamina Runs Out / 1x 执行。不做时段判断；体力不足 30 时 completed 跳过。",
       "external_prior_art": "公开项目中未找到读取培养目标或缺少材料的自动化；现有项目都要求手动预选副本。但游戏自身已经提供本想法所需的缺料→来源映射。",
       "open_questions": [
-        "选择其他角色是立即生效还是需要确认/取消培养目标",
-        "开关状态是否在重开客户端后保持",
-        "多个缺口时优先选哪一行；是否把『仅显示当前危情等级所需材料』开启作为边界",
-        "如何过滤『于采集区获取』『大世界击败…获取』『本周剩余收取奖励次数 1/3』等非纯体力来源",
-        "点击前往 → 地图快速移动 → 找入口 → 进入历练 → 战斗/结算是否可以由现有 AutoTrainingTask 接管；点击快速移动以后是否还需要原版地图导航",
-        "22:00 是否太晚；是否要按阈值或更早触发",
-        "自动历练本身尚未在本机实跑，需先小预算验证"
+        "完整战斗/领奖未实测：本次账号只剩 3 体力，无法支付 30；需在体力 >=30 时确认前往/快速移动 → 寻路 → 战斗 → 结算 → 领奖 → 回主界面",
+        "多个缺料行时当前取最靠上；未来是否按缺口数量/来源类型调整优先级",
+        "是否要强制开启『仅显示当前危情等级所需材料』；目前尊重玩家当前开关状态",
+        "是否改为 Auto/2x，或加固定次数/预算上限；当前 Until Stamina Runs Out + 1x",
+        "是否固定 22:00 触发或加时段门槛；当前无时段判断，由每日流程何时触发决定",
+        "选择其他角色是否立即生效、开关状态是否跨重启保持：行为未验证"
       ],
-      "possible_implementation": [
-        "读取培养目标页的缺料行，仅保留带消耗精力(30/60)且不含周次数限制的行",
-        "在已显示的『前往』按钮上操作，或者按行中的副本名配置 AutoTrainingTask",
-        "复用现有的体力预算、倍率、结算回执核验；未确认的领奖不得重试"
-      ]
+      "implemented_in": [
+        "scripts/sp_ok_worker.py: SpCultivationStaminaTask",
+        "backend/app/services/catalog_service.py: sp.target_training",
+        "flows/sp-daily.json: sp.target_training step"
+      ],
+      "verification": "dry-run 20261220-231602-d2575a35 通过；真实单步 20261220-231628-c74d9703 通过到体力不足安全跳过；每日 Flow 20261220-231724-0dce82b5/20261220-232750-f4af373b 中新节点 completed，但 AutoDailyTask 因既有城市地产 MENU 60s 超时而 failed（整条流程未全绿）"
     }
   ],
   "local_evidence_runs": [
     {"run_id": "20261220-194301-79cf44c1", "outcome": "城市地产实领成功并返回，后续 pass/plan 失败，促成关闭它们"},
     {"run_id": "20261220-194659-ee0bc132", "outcome": "稳定每日流程 completed"},
     {"run_id": "20261220-220243-1e67e5c3", "outcome": "红藤首次成功进入/出牌，发现提示层问题并修复"},
-    {"run_id": "20261220-221322-b9216da0", "outcome": "红藤 Claim Rewards=true，22:19 出现领奖提示并尝试领取后继续"}
+    {"run_id": "20261220-221322-b9216da0", "outcome": "红藤 Claim Rewards=true，22:19 出现领奖提示并尝试领取后继续"},
+    {"run_id": "20261220-231602-d2575a35", "outcome": "sp.target_training dry-run 通过：选中实战锻炼（日常筹备），0 消耗"},
+    {"run_id": "20261220-231628-c74d9703", "outcome": "sp.target_training 真实单步通过到 AutoTrainingTask 体力判定；体力不足 30，0 场且 0 消耗"},
+    {"run_id": "20261220-231724-0dce82b5", "outcome": "全流程：sp.start/target/sp.close completed；AutoDailyTask 城市地产 MENU 60s 超时 failed"},
+    {"run_id": "20261220-232750-f4af373b", "outcome": "全流程复测同上；新节点 completed，AutoDailyTask 仍 estate MENU 60s 超时"},
+    {"run_id": "20261220-233318-534ff646", "outcome": "登录后等待 15s 再跑：城市地产领取并余额核对成功，但 HOME 60s 超时导致 partial；目标步骤 completed"}
   ]
 }

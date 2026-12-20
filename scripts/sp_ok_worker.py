@@ -40,6 +40,33 @@ def _load_overrides(path):
     return {}
 
 
+def _select_cultivation_dungeon(boxes, dungeon_to_category):
+    """Pick the topmost visible supported training dungeon from target-page OCR.
+
+    The game's 培养目标 page lists missing materials together with the source
+    and a 前往 button.  Only names in the ordinary AutoTrainingTask dungeon
+    allow-list are eligible; non-stamina sources (采集区, world enemies) and
+    the weekly party dungeon are deliberately left out.  The filter switch is
+    respected as the player left it.
+    """
+    candidates = []
+    for box in boxes or []:
+        name = "".join(str(getattr(box, "name", "") or "").split())
+        if name not in dungeon_to_category:
+            continue
+        try:
+            y = float(getattr(box, "y", 0) or 0)
+            x = float(getattr(box, "x", 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        candidates.append((y, x, name, box))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: (item[0], item[1]))
+    _, _, name, box = candidates[0]
+    return name, dungeon_to_category[name], box
+
+
 _CARDGAME_DIFFICULTY_ROWS_1280 = (99, 172, 246, 319, 392, 465, 539, 613)
 _CARDGAME_ROMAN = ("I", "II", "III", "IV", "V", "VI", "VII", "VIII")
 
@@ -668,6 +695,295 @@ def _install_start_task():
     return SpStartTask
 
 
+def _install_cultivation_stamina_task():
+    """Register a task that uses the in-game 培养目标 shortfall screen.
+
+    It opens 待办事项 → 历练 → 培养目标, reads which ordinary training
+    dungeons the current target still needs, picks the first visible one and
+    then delegates the actual travel/fight/claim to upstream
+    AutoTrainingTask.  The chosen dungeon is injected into the config at run
+    time, so the daily flow does not need a hard-coded material mapping.
+    """
+    from ok.task.exceptions import TaskDisabledException
+    from src import training_options
+    import src.training_flow as training_flow
+    from src.tasks.AutoTrainingTask import AutoTrainingTask
+
+    dungeon_to_category = {}
+    for category in training_options.SUPPORTED_CATEGORIES:
+        for name in training_options.dungeons_in(category):
+            dungeon_to_category[str(name)] = str(category)
+    if not dungeon_to_category:
+        raise RuntimeError("OK-SPA 未提供可用的普通历练副本列表。")
+
+    # 1.0.0.36's training card price no longer matches the upstream
+    # training_catalog_price template, while the heading, category tab,
+    # selected-category marker, card icon and 前往 button still do.  The
+    # original _list_target therefore rejects every correct card.  Keep its
+    # strict template checks but supply the missing price anchor from the 前往
+    # button in the same card; the real stamina bill is still read and
+    # verified later by TrainingRunner before any reward is claimed.
+    if not getattr(training_flow, "_sp_target_price_fallback", False):
+        _original_list_target = training_flow._list_target
+
+        def _list_target_with_price_fallback(frame, hit, target):
+            group = training_flow._category(target)
+
+            def fallback_hit(key, x1, y1, x2, y2, threshold=0.90):
+                point = hit(key, x1, y1, x2, y2, threshold)
+                if point is not None:
+                    return point
+                if key == "training_catalog_gear_price":
+                    card_x = x1 - 65
+                    return hit(
+                        "training_gear_go", card_x - 62, 790,
+                        card_x + 64, 880, 0.83,
+                    )
+                if key != "training_catalog_price":
+                    return None
+                # price ROI is (x-133 .. x-53, button_y-27 .. button_y+27)
+                card_x = x1 + 133
+                button_y = y1 + 27
+                if group == "日常筹备":
+                    go_key = "training_go"
+                elif group == "行装整顿":
+                    go_key = "training_gear_go"
+                elif group == "潜质探索" or group == "手法积累":
+                    go_key = "training_potential_go"
+                else:
+                    return None
+                go = hit(
+                    go_key, card_x - 52, button_y - 29,
+                    card_x + 53, button_y + 29, 0.83,
+                )
+                if go is None:
+                    return None
+                # Match the expected price-to-go geometry (about 93 px left,
+                # same row) so the original strict checks still run.
+                return (go[0] - 93, go[1])
+
+            return _original_list_target(frame, fallback_hit, target)
+
+        training_flow._list_target = _list_target_with_price_fallback
+        training_flow._sp_target_price_fallback = True
+
+    class SpCultivationStaminaTask(AutoTrainingTask):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.name = "按培养目标清体力"
+            self.description = (
+                "从待办事项 → 历练 → 培养目标读取「培养还需获取资源」，"
+                "选择第一个可见的普通历练副本，再交给 AutoTrainingTask "
+                "执行最高难度、战斗和核对领奖。只消费当前体力，不买体力；"
+                "不会进入采集区、大世界敌人或重案回顾。"
+            )
+            self.default_config["Dry Run"] = False
+            self.config_description["Dry Run"] = (
+                "仅打开培养目标并记录会选择的副本，不进入副本、不消耗体力。"
+            )
+
+        def _sp_ocr_boxes(self, labels=None, *, threshold=0.45, region=None):
+            if self.exit_is_set():
+                raise TaskDisabledException()
+            # OCR uses the executor's last frame; explicitly refresh it so a
+            # long wait never reads a stale screen.
+            try:
+                self.next_frame()
+            except TaskDisabledException:
+                raise
+            except Exception:
+                pass
+            kwargs = {}
+            if region is not None:
+                kwargs = {
+                    "x": region[0], "y": region[1],
+                    "to_x": region[2], "to_y": region[3],
+                }
+            try:
+                if labels:
+                    kwargs["match"] = list(labels)
+                return self.ocr(threshold=threshold, **kwargs) or []
+            except TaskDisabledException:
+                raise
+            except Exception:
+                return []
+
+        def _wait_for(self, labels, timeout=0.0, threshold=0.45):
+            deadline = time.monotonic() + timeout
+            while True:
+                boxes = self._sp_ocr_boxes(labels, threshold=threshold)
+                if boxes:
+                    return boxes[0]
+                if time.monotonic() >= deadline:
+                    # One compact diagnostic is much cheaper than guessing why
+                    # a page was not recognised after a client update.
+                    try:
+                        all_boxes = self.ocr(threshold=0.5) or []
+                        names = [
+                            str(getattr(box, "name", "")) for box in all_boxes
+                        ]
+                        self.log_info(
+                            "培养目标 OCR 超时（" + "/".join(labels) + "）："
+                            + (" | ".join(names[:80]) or "无文字"),
+                            notify=False,
+                        )
+                    except Exception:
+                        pass
+                    return None
+                self.sleep(0.6)
+
+        def _select_training_tab(self):
+            # The breadcrumb at the top-left also says 历练 (around x=134).
+            # Wait for the real top-strip tab (clearly to the right) so a tab
+            # remembered as 城中漫游 by the daily task is switched correctly.
+            deadline = time.monotonic() + 10.0
+            seen = []
+            while True:
+                # Some frames merge adjacent labels or keep a space in the
+                # strip; compare after removing whitespace over the full OCR
+                # result instead of relying on OK's exact-name match filter.
+                for box in self._sp_ocr_boxes(threshold=0.45):
+                    name = "".join(str(getattr(box, "name", "") or "").split())
+                    if "历练" not in name:
+                        continue
+                    seen.append(
+                        "(" + str(getattr(box, "x", "?")) + ","
+                        + str(getattr(box, "y", "?")) + ",w="
+                        + str(getattr(box, "width", "?")) + ")"
+                    )
+                    center_x = (
+                        float(getattr(box, "x", 0) or 0)
+                        + float(getattr(box, "width", 0) or 0) / 2
+                    )
+                    if center_x > 300.0:
+                        self.click_box(box, after_sleep=1.0)
+                        return
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(
+                        "培养目标导航：顶部未识别到「历练」页签；"
+                        + ("box=" + ";".join(seen[-12:]) if seen else "OCR 未返回历练")
+                    )
+                self.sleep(0.5)
+
+        def _open_target_page(self):
+            # Usually the daily task has just returned to the world HUD.  Esc
+            # opens the main menu; if we were already on a menu or on the
+            # target page, retry once so a stale page cannot be mistaken for
+            # the main menu.
+            menu_ready = False
+            for _ in range(4):
+                self.send_key("esc", after_sleep=1.0)
+                if self._wait_for(["城中大事"], timeout=2.0, threshold=0.5) is not None:
+                    menu_ready = True
+                    break
+            if not menu_ready:
+                suffix = ""
+                try:
+                    snapshot = self.ocr(threshold=0.5) or []
+                    suffix = "；OCR=" + " | ".join(
+                        str(getattr(box, "name", "")) for box in snapshot[:60]
+                    )
+                except Exception as exc:
+                    suffix = "；OCR错误=" + type(exc).__name__ + ": " + str(exc)
+                raise RuntimeError(
+                    "培养目标导航：Esc 后未识别到主菜单「城中大事」。" + suffix
+                )
+
+            entry = self._wait_for(["待办事项"], timeout=2.0, threshold=0.4)
+            if entry is None:
+                raise RuntimeError("培养目标导航：主菜单未找到「待办事项」。")
+            self.click_box(entry, after_sleep=1.2)
+            # "历练" also appears in the top-left breadcrumb, so wait for a
+            # tab-only label before reading the full tab strip.
+            if self._wait_for(["希尔伯特旅馆", "假想实验", "作战范式"], timeout=10.0, threshold=0.45) is None:
+                raise RuntimeError("培养目标导航：点击待办事项后未看到历练页签。")
+
+            # The panel remembers the last top tab and left card.  Select them
+            # explicitly so the task also works after the player used another
+            # tab or a fresh client.
+            self._select_training_tab()
+            card = self._wait_for(["培养目标"], timeout=10.0, threshold=0.45)
+            if card is None:
+                raise RuntimeError("培养目标导航：历练左栏未找到「培养目标」。")
+            self.click_box(card, after_sleep=1.2)
+            if self._wait_for(["培养还需获取资源"], timeout=12.0, threshold=0.45) is None:
+                raise RuntimeError("培养目标导航：未看到「培养还需获取资源」页面。")
+            self.sleep(0.8)
+
+        def _read_choice(self):
+            labels = list(dungeon_to_category)
+            boxes = self._sp_ocr_boxes(labels, threshold=0.45)
+            choice = _select_cultivation_dungeon(boxes, dungeon_to_category)
+            if choice is not None:
+                return choice
+            # The remembered scroll position may be near the bottom.  Wheel up
+            # over the right list until a supported dungeon is visible.
+            for _ in range(3):
+                self.scroll(0.52, 0.60, 10)
+                self.sleep(0.5)
+                boxes = self._sp_ocr_boxes(labels, threshold=0.45)
+                choice = _select_cultivation_dungeon(boxes, dungeon_to_category)
+                if choice is not None:
+                    return choice
+            return None
+
+        def run(self):
+            self._open_target_page()
+            choice = self._read_choice()
+            if choice is None:
+                message = (
+                    "培养目标：当前可见材料中没有普通历练来源，跳过清体力；"
+                    "未进入副本、未消耗体力。"
+                )
+                self.info_set("Task Result", message)
+                self.log_warning(message, notify=False)
+                return True
+
+            dungeon, category, _ = choice
+            self.log_info(
+                "培养目标缺料：选择「" + dungeon + "」（" + category + "）。",
+                notify=False,
+            )
+            # AutoTrainingTask starts from the ordinary training catalogue.
+            # Leave the 培养目标 sub-page on the chosen category so F2 reopens
+            # a screen its existing list navigation recognises.
+            category_box = self._wait_for([category], timeout=3.0, threshold=0.45)
+            if category_box is None:
+                raise RuntimeError(
+                    "培养目标导航：选中副本后未找到分类入口「" + category + "」。"
+                )
+            self.click_box(category_box, after_sleep=1.2)
+            self.sleep(0.8)
+            if bool(self.config.get("Dry Run", False)):
+                message = (
+                    "培养目标试运行：选择「" + dungeon + "」（" + category
+                    + "），未进入副本、未消耗体力。"
+                )
+                self.info_set("Task Result", message)
+                self.log_info(message, notify=False)
+                return True
+
+            # AutoTrainingTask reads these values in _run_training().  Feed it
+            # the choice just read from the game, then use its verified
+            # highest-difficulty, combat and receipt flow unchanged.  We stay
+            # on the ordinary category card list: its goto_list() explicitly
+            # accepts that page, whereas ESC from this sub-view did not leave
+            # 待办事项 in our 1.0.0.36 test.
+            self.config["Training Dungeon Category"] = category
+            self.config[category] = dungeon
+            result = super().run()
+            previous = str(self.info_get("Task Result") or "")
+            self.info_set(
+                "Task Result",
+                "培养目标清体力：" + dungeon + "（" + category + "）\n" + previous,
+            )
+            return result
+
+    SpCultivationStaminaTask.__module__ = "__main__"
+    globals()["SpCultivationStaminaTask"] = SpCultivationStaminaTask
+    return SpCultivationStaminaTask
+
+
 def main() -> int:
     scripts_dir = Path(__file__).resolve().parent
     if str(scripts_dir) not in sys.path:
@@ -695,7 +1011,12 @@ def main() -> int:
     except Exception:
         pass
 
-    target_key = "SpStartTask" if task_key == "sp.start" else task_key
+    if task_key == "sp.start":
+        target_key = "SpStartTask"
+    elif task_key == "sp.target_training":
+        target_key = "SpCultivationStaminaTask"
+    else:
+        target_key = task_key
     overrides = _load_overrides(override_path)
     status: dict[str, str] = {}
 
@@ -708,6 +1029,8 @@ def main() -> int:
 
         if target_key == "SpStartTask":
             _install_start_task()
+        elif target_key == "SpCultivationStaminaTask":
+            _install_cultivation_stamina_task()
         elif target_key == "AutoCardGameTask":
             _install_cardgame_policy()
         elif target_key in ("AutoDailyTask", "AutoEstateTask"):
@@ -726,6 +1049,8 @@ def main() -> int:
         onetime_tasks = list(config.get("onetime_tasks", []))
         if target_key == "SpStartTask":
             onetime_tasks.append(["__main__", "SpStartTask"])
+        elif target_key == "SpCultivationStaminaTask":
+            onetime_tasks.append(["__main__", "SpCultivationStaminaTask"])
         settings["onetime_tasks"] = onetime_tasks
 
         runtime = OK(settings)

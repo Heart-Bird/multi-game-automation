@@ -23,13 +23,15 @@
   `docs/silver-palace/` 两份文件（更新 `updated_at`，用 `live` / `upstream-doc` / `external-doc` 标注证据）。
   教程页/菜单模板等易变内容尤其要注明观察时的客户端版本。
 - **上下文/资源敏感**：
-  - 每日流程目前是「求稳」版本：仅 `sp.start → AutoDailyTask（城市地产 + 城中漫游）→ sp.close`；
-    侦探行令、阶段计划、咖啡、红藤、历练都不在其中。不要擅自把它们加回每日流程。
+  - 每日流程当前步骤：`sp.start → AutoDailyTask（城市地产 + 城中漫游）→ sp.target_training（按培养目标清体力）→ sp.close`。
+    `sp.target_training` 会读取培养目标，选第一个可见的普通历练副本，交给 `AutoTrainingTask` 以 `Until Stamina Runs Out`、`1x` 真实消耗剩余体力（不做时段判断）。这是用户明确要求加入的；不要擅自改回关闭、改倍率或改变选本规则。
+    侦探行令、阶段计划、咖啡、红藤仍不在每日流程里，不要擅自加回去。
   - `sp-cardgame` 的 `Claim Rewards` 已按用户要求设为 true（会消耗行程）；不要擅自改回 false。
     实际的行程扣除以游戏结算页为准：任务文档写 5，但本机 8/8 提示 OCR 到过「消耗：40」。
-  - 自动历练、咖啡工坊：平台节点已存在但尚未本机实跑；验证先用独立 Flow 和小预算（如固定 1 次 / 1x），
-    不要直接塞进稳定每日流程。上游明确标注自动历练只有离线测试。
+  - 自动历练：裸 `AutoTrainingTask` 从未真机端到端验证；`sp.target_training` 只验证到 dry-run 选本和「体力不足 30」安全跳过，**完整战斗/领奖还没有实跑**。修它时优先在 `scripts/sp_ok_worker.py` 添加版本化补丁，不要直接改 `.tools`。当前已有一个 `training_flow._list_target` 的模板兜底（见知识库）；改前先读。
+  - 咖啡工坊：平台节点已存在但尚未本机实跑；验证先用独立 Flow 和小预算，不要直接塞进每日流程。
   - `AutoDailyTask` 的 `Read Only (No Claim)` / 领取守卫涉及真实资源；未经用户明确要求不要扩大领取范围。
+  - 2026-12-20 23:18 后 `AutoDailyTask` 城市地产有未解决的 MENU/HOME 60 秒不可读超时；它不属于新节点逻辑，但复测每日流程时要一并核对。
 - 运行中的自动化不能随意打断。修改 Flow 文件/脚本不会热更新已启动的任务；要生效需用户同意后停止并重新运行。
   用户说“让它继续跑”时，只做不影响进程的工作。
 - 测试一个 Flow 时，先查 `.tools/platform/twin/rdp_host_state.json` 或代理 `http://127.0.0.1:18766/health`

@@ -1,10 +1,11 @@
 {
   "schema_version": 2,
   "name": "白银之城每日流程",
-  "description": "启动/登录白银之城，执行稳定版一键日常（城市地产收益 + 城中漫游奖励）后关闭游戏。侦探行令、阶段计划、咖啡工坊和红藤卡牌已从日常流程移出，需要时请单独运行。默认会实际领取奖励；城市地产允许余额与预告有一列取整差 1。",
+  "description": "启动/登录白银之城，执行稳定版一键日常（城市地产收益 + 城中漫游奖励），然后读取当前培养目标的「培养还需获取资源」，从可见的普通历练缺口里选第一个，按 1x 自动刷到体力不足，最后关闭游戏。该步骤会真实消耗剩余体力，不做时段判断；想只在晚上跑，请把本流程安排在晚间。侦探行令、阶段计划、咖啡工坊和红藤卡牌仍不在日常流程中。",
   "steps": [
     {"task": "sp.start", "on_error": "stop", "retry": 1},
-    {"task": "sp.daily", "config_overrides": {"Accept One Extra Column": true, "Claim Pass Rewards": false, "Claim Stage Plan Rewards": false}}
+    {"task": "sp.daily", "config_overrides": {"Accept One Extra Column": true, "Claim Pass Rewards": false, "Claim Stage Plan Rewards": false}},
+    {"task": "sp.target_training", "on_error": "stop", "timeout_sec": 1800, "config_overrides": {"Training Mode": "Until Stamina Runs Out", "Training Runs": 3, "Training Claim Multiplier": "1x", "Training Combat Timeout (s)": 300}}
   ],
   "finally": [
     {"task": "sp.close"}

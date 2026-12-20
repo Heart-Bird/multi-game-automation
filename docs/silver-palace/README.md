@@ -1,6 +1,6 @@
 # 白银之城（Silver Palace）玩法与自动化记录
 
-> 维护快照：2026-12-20 22:54（Asia/Shanghai）
+> 维护快照：2026-12-20 23:38（Asia/Shanghai）
 > 结构化数据：[gameplay.json](gameplay.json)
 > 本机环境：简体中文 PC 客户端 1.0.0.36，1920×1080，Windows 子会话；OK-SPA v0.15.8
 >
@@ -49,7 +49,7 @@
 | **城中漫游奖励** | Esc → 待办事项 → 城中漫游 | 免费奖励 | `AutoDailyTask` 的 `roam` 步骤；每日流程已启用 | **live**：完成 |
 | **侦探行令（纪事/行录）** | Esc → 侦探行令 | 免费奖励 | `AutoDailyTask` 的 `pass` 步骤存在 | 每日流程中**已关闭**：当前 1.0.0.36 菜单模板识别不到入口 |
 | **阶段计划** | Esc → 阶段计划 | 免费奖励 | `AutoDailyTask` 的 `plan` 步骤存在 | 每日流程中**已关闭**：同上 |
-| **自动历练** | Esc → 待办事项 → 历练 → 选分类/副本 | **真正体力**；单倍/双倍 | 平台节点 `AutoTrainingTask`（`AutoTrainingTask.py`） | 已暴露节点，**未接入任何内置流程、未实跑**；必须先选副本分类+具体副本 |
+| **自动历练** | Esc → 待办事项 → 历练 → 选分类/副本 | **真正体力**；单倍/双倍 | `AutoTrainingTask` 原语；`sp.target_training` 会从培养目标动态代选 | **新包装已接入每日流程**；列表识别和预算判定已 live，战斗/领奖仍需实跑验证 |
 | **咖啡工坊** | Esc → 城中动向 → 万能事务 → 咖啡工坊 → 快速移动 → 接待处 F | 营业机会/体力 | `sp.coffee` → `AutoCoffeeTask`（默认 Mode=Daily） | 节点有、不在内置流程、**未实跑**；v0.15.8 文档称支持自动前往入口 |
 | **红藤卡牌** | Esc → 城中动向 → 万能事务 → 红藤秘弈 → 快速移动 → 牌桌 W/F | 默认跳过领奖则不耗；领奖耗空闲行程 | `sp.cardgame` → `AutoCardGameTask`；`sp-cardgame.json` | **live**：进入、续局、最高难度、出牌；已开启 `Claim Rewards=true` 并触发领奖流程 |
 | 皇家骑术竞技赛 | 待确认（消耗自由时间） | 自由时间/行程 | 本平台未接入；[Xicheng-Z/ok-sp](https://github.com/Xicheng-Z/ok-sp) 有对应自动任务 | 未验证 |
@@ -100,6 +100,20 @@
 - **「更换培养目标」的实测**：打开「角色培养」界面，左侧是「已拥有 / 未拥有」角色卡（等级筛选、排序），当前目标高亮，右侧按「阅历材料」「手法钻研材料」显示「培养还需获取材料」及图标数量；右下按钮为「取消培养目标」。我没有选择其他角色，Esc 返回后目标仍是汀思黎。
 - 尚未验证：切换角色是否立即生效、是否要二次确认；关闭程序后开关状态是否保留；「快速移动 → 找到入口 → F → 进入历练 → 战斗/结算」是否与原 `AutoTrainingTask` 的执行器直接兼容。
 
+### 按培养目标清体力（`sp.target_training`，已接入每日流程）
+
+- 入口/节点：`sp.target_training`，平台目录里显示「按培养目标清体力」；`scripts/sp_ok_worker.py` 里的 `SpCultivationStaminaTask` 继承上游 `AutoTrainingTask`。`catalog_service.py` 的 `_sp_extra_nodes` 注册了节点，worker 的 `main()` 把该 task key 映射到自定义类。
+- 流程：大世界 `Esc` → 待办事项（等顶部标签真正加载；只按 OCR 匹配「历练」会先命中左上角的面包屑，所以用全量 OCR 找 x>300 的页签）→ 点「历练」→ 左栏「培养目标」→ 等「培养还需获取资源」。
+- 选择：用 OK-SPA 自己的 `training_options.SUPPORTED_CATEGORIES` 生成普通历练副本名单（日常筹备/潜质探索/行装整顿/手法积累），从当前可见的缺料行中选**最靠上的**一个副本；「于采集区获取」「大世界击败…获取」和 `重案回顾` 不会进入候选。不改培养目标，沿用页面当前「仅显示当前危情等级所需材料」开关。
+- 交接：点左边的对应分类（如「日常筹备」）回到普通副本卡片页，把 `Training Dungeon Category` 和该分类下的副本名写入配置，然后调用父类 `AutoTrainingTask.run()`。当前每日 Flow 的覆盖值是 `Until Stamina Runs Out`、`1x`、`Training Combat Timeout (s)=300`，即每次 30、不买体力，直到不足以支付下一场。
+- 本机已验证（2026-12-20）：
+  - dry-run `20261220-231602-d2575a35`：正确点中真实「历练」页签，选到「实战锻炼（日常筹备）」，不进入副本、不消耗体力。
+  - 真实单步 `20261220-231628-c74d9703`：成功交给 `AutoTrainingTask`；其 `TrainingFlow.goto_list()` 识别当前 1.0.0.36 的分类卡片页并读取体力；当时体力不足以支付 30，报告 `completed`、`No affordable training run at the confirmed stamina reading; nothing was entered or claimed.`，花费 0。**低体力时应安全跳过。**
+  - **尚未验证**：体力 ≥30 时的「前往/快速移动、寻路、战斗、结算、领奖、回主界面」；上游 `AutoTrainingTask` 原本只有离线测试。已用 23:00 左右的地图截图离线核对 `training_travel_cost/training_travel/training_direct_*/training_map` 均能命中，但这不是完整实跑。
+- 1.0.0.36 所需的兼容补丁：
+  - 训练卡片上的价格图标不再命中上游 `training_catalog_price` 模板，上游 `_list_target()` 因此永远拒绝正确的卡片。`sp_ok_worker.py` 在安装该任务时包装 `training_flow._list_target`：其他严格模板检查（顶部页签、当前分类、副本标题、前往按钮、亮度和几何关系）仍执行，只用同一卡片的「前往」按钮补一个价格锚点；真实体力仍由上游 `TrainingRunner` 和 `TrainingBudget` 后续读取/核验，未绕过预算。
+  - `行装整顿` 的 `training_catalog_gear_price` 同样做了图标缺失兜底。
+
 ### 咖啡工坊
 
 - `sp.coffee` 默认使用 `Mode=Daily`；还支持速刷（5 杯一轮）、峰值模式；会实际营业并领奖，但不会购买/补充体力，体力不足时取消并停止。
@@ -109,16 +123,17 @@
 
 | Flow | 文件 | 有效步骤 | 最近验证 |
 |---|---|---|---|
-| 白银之城每日流程 | [flows/sp-daily.json](../../flows/sp-daily.json) | `sp.start` (retry 1) → `AutoDailyTask` → finally `sp.close` | 2026-12-20 19:48 ✓ |
+| 白银之城每日流程 | [flows/sp-daily.json](../../flows/sp-daily.json) | `sp.start` (retry 1) → `AutoDailyTask` → `sp.target_training` → finally `sp.close` | 新节点单步已通过；整条流程中 `AutoDailyTask` 有偶发地产超时（见 §6） |
 | 白银之城·红藤卡牌 | [flows/sp-cardgame.json](../../flows/sp-cardgame.json) | `sp.start` (`Enter Redvine=true`, retry 1, timeout 720) → `AutoCardGameTask` → finally `sp.close` | 2026-12-20 22:04/22:19 进行中/实领过奖励 |
 
 ### 每日流程的实际配置
 
 - `sp.daily` 经旧别名映射到 `AutoDailyTask`，默认预设覆盖 `Read Only (No Claim)=false`、`Claim Daily Rewards=true`。
 - 当前 Flow 额外覆盖：`Accept One Extra Column=true`、`Claim Pass Rewards=false`、`Claim Stage Plan Rewards=false`。
-- 当前实际运行的步骤：**城市地产收益 + 城中漫游奖励**；旁证日志 `Disabled daily steps: pass, plan, signin, mail, training`。
-- **不含**咖啡工坊、红藤卡牌、自动历练、签到、邮件、侦探行令、阶段计划。
-- 当日已验证：完整流程 `sp.start completed → AutoDailyTask completed → sp.close completed`。其中地产在冷却中会自动跳过；有可领收益时会领取并返回主界面。
+- `AutoDailyTask` 内部实际运行的步骤仍是 **城市地产收益 + 城中漫游奖励**；旁证日志 `Disabled daily steps: pass, plan, signin, mail, training`。它内部的 `training` 步骤仍关闭。
+- `AutoDailyTask` 之后新增 **`sp.target_training`**（自定义节点 `SpCultivationStaminaTask`，在 `scripts/sp_ok_worker.py`）：打开培养目标 → 选第一个可见的普通历练来源 → 点击该分类 → 交给上游 `AutoTrainingTask` 执行。当前固定 `Training Mode=Until Stamina Runs Out`、`Training Claim Multiplier=1x`、`Training Combat Timeout (s)=300`，会真实消耗剩余体力，不做时段判断。
+- **不含**咖啡工坊、红藤卡牌、签到、邮件、侦探行令、阶段计划。
+- 2026-12-20 19:48 的旧步骤完整通过（`sp.start → AutoDailyTask → sp.close`）。23:10 后新增的包装已单独通过 dry-run 和低体力交接；完整流程里 `sp.target_training` 两次 completed，但 `AutoDailyTask` 的城市地产先遇到 60 秒「MENU/HOME 不可读」超时，整条流程不是全绿。详见 §6。
 
 ### 红藤流程的当前配置
 
@@ -130,9 +145,9 @@
 
 | 文件 | 作用 |
 |---|---|
-| [flows/sp-daily.json](../../flows/sp-daily.json) | 每日流程配置（城市地产 + 城中漫游） |
+| [flows/sp-daily.json](../../flows/sp-daily.json) | 每日流程配置（城市地产 + 城中漫游 + 按培养目标清体力） |
 | [flows/sp-cardgame.json](../../flows/sp-cardgame.json) | 红藤流程配置（领奖已开启） |
-| [scripts/sp_ok_worker.py](../../scripts/sp_ok_worker.py) | 在 OK-SPA 虚拟环境里无头运行任务的包装器；拥有 `SpStartTask`（登录、更新提示、主界面等待、红藤入口）及红藤/地产的兼容补丁 |
+| [scripts/sp_ok_worker.py](../../scripts/sp_ok_worker.py) | 在 OK-SPA 虚拟环境里无头运行任务的包装器；拥有 `SpStartTask`（登录、更新提示、主界面等待、红藤入口）、`SpCultivationStaminaTask`（培养目标读取 + `AutoTrainingTask` 交接）及红藤/地产/历练的兼容补丁 |
 | [scripts/sp_session.py](../../scripts/sp_session.py) | 当前子会话的白银之城进程/窗口辅助 |
 | [scripts/sp_quick_launch.py](../../scripts/sp_quick_launch.py) | 启动助手：只认当前会话的游戏，调用直接启动握手并保持进程存活；被流程启动器调用 |
 | [scripts/sp_quick_launch_legacy.py](../../scripts/sp_quick_launch_legacy.py) | v0.15.1 的直接启动握手实现（来自上游旧版，用于双会话绕过官方启动器 UI）；不要删除 |
@@ -140,7 +155,7 @@
 | `.tools/OK-SPA/working` | 本机 OK-SPA 上游源码 v0.15.8（**未提交**，被工具更新覆盖）；上游文档在 `docs/` |
 | `backend/app/services/flow_runner_worker.py` | 依次执行 Flow 节点，支持 retry 和 finally |
 | `backend/app/services/twin_controller.py` | 启动透明 RDP 宿主、初始化子会话代理、提供 `/flow/start` 等代理接口 |
-| `backend/app/services/catalog_service.py` | 平台节点/旧别名映射（`sp.start/sp.daily/sp.estate/sp.coffee/sp.cardgame/sp.close`） |
+| `backend/app/services/catalog_service.py` | 平台节点/旧别名映射（`sp.start/sp.daily/sp.estate/sp.coffee/sp.cardgame/sp.close`，以及自定义 `sp.target_training`） |
 
 ### 兼容补丁（为何不能只跟上 OK-SPA 上游）
 
@@ -149,6 +164,7 @@
 3. **等待主界面**：旧逻辑只看登录画面消失，会把加载中的画面交给每日任务；现在等 OCR 到 H 和 Alt（或文字「功能轮盘」）之后才交接。`_find_text` 每轮显式 `next_frame()`，避免拿到旧帧。
 4. **地产**：`Accept One Extra Column`、领取回执/返回补丁；避免地图返回被过早的 Esc 卡住。
 5. **红藤**：`sp_ok_worker.py` 的 `_install_cardgame_policy()` 处理继续游戏、取消重置、选最高难度、关闭变暗提示、不把「红藤尽头」当结算。红藤策略/手牌识别仍来自 OK-SPA 上游。
+6. **按培养目标历练**：`_install_cultivation_stamina_task()` 注册自定义任务；它用 OCR 读取目标页、用 `training_options` 支持列表过滤来源，并让上游 `AutoTrainingTask` 从当前分类卡片页接手。包装了 `training_flow._list_target` 的缺价模板兜底；未改 `.tools` 源码。
 
 ## 6. 本机实跑证据（`.tools/flow-runs`，不提交）
 
@@ -156,6 +172,11 @@
 - `20261220-194659-ee0bc132`：稳定每日流程全完成（当轮地产在冷却中自动跳过）。
 - `20261220-220243-1e67e5c3`：红藤全流程首跑；发现并处理变暗提示后，正常出牌。
 - `20261220-221322-b9216da0`：红藤 `Claim Rewards=true`；22:19 领取奖励提示出现并尝试领取，后续继续自动对新一局出牌。
+- `20261220-231602-d2575a35`：`sp.target_training` dry-run，选到实战锻炼/日常筹备，未消耗体力。
+- `20261220-231628-c74d9703`：真实单步，成功交给 `AutoTrainingTask` 并在体力不足时 `completed`（0 场、0 消耗）。
+- `20261220-231724-0dce82b5`、`20261220-232750-f4af373b`：新每日流程全流程；`sp.start`、`sp.target_training`、`sp.close` 均 completed，但 `AutoDailyTask` 在两轮中均因城市地产阶段 60 秒 MENU 不可读而 failed（城中漫游仍 completed）。新节点在每日流程中确实执行，但整条流程未全绿。
+- `20261220-233318-534ff646`：在登录完成并等待约 15 秒后只跑 `AutoDailyTask`；城市地产实际领取并核对成功（余额 `363,543/155,532 → 376,768/155,988`，冷却 04:58），但之后 60 秒 HOME 不可读，任务仍报 partial；同一 Flow 的 `sp.target_training` 继续 completed。地产的超时是既有流程/界面识别问题，与本节点无代码依赖，尚需另行处理。
+- 完整战斗/领奖验证待补充：本次实跑时账号只剩 3 点体力（恢复中），无法支付 30 点进入历练；没有购买/补充体力。
 - 旧调研/参考资料：[research/白银之城自动化调研-2026-12-17.md](../../research/白银之城自动化调研-2026-12-17.md)、[research/大世界自动采集方案调研-2026-12-17.md](../../research/大世界自动采集方案调研-2026-12-17.md)。这些是外部工具调研，不是当前平台的实现记录。
 
 ## 7. 网上清体力方案（2026-12-20 复核）
@@ -169,20 +190,17 @@
 
 结论：公开可查项目中有较完整的「预算制清体力」执行方案；**没有找到读取「当前培养目标 + 缺少材料」后自动选择历练副本的现成实现**。上游的「培养目标」在 [Els00Qan 使用说明](https://github.com/Els00Qan/ok-sp/blob/main/%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E.md)里被描述为角色推荐列表。不过 **本次实机发现游戏自己的培养目标页面已经给出「缺料 → 来源 → 前往」**，比外网工具的固定选本更完整；难点变成把页面读出来并接上执行器。
 
-### 待讨论：按培养目标 / 缺料清体力（未实现）
+### 按培养目标 / 缺料清体力：实现状态与待验证项
 
-目前只是一个想法：
+已实现并接入每日流程（2026-12-20）：`sp.target_training` 读取当前培养目标缺料页，选第一个可见的普通历练副本，交给 `AutoTrainingTask` 按 `1x` 一直跑到不足以支付下一场。每日流程没有 22:00 的时间判断——流程何时触发，就在何时消耗当时剩余体力。
 
-1. 22:00 后若体力还有剩余，读取当前培养目标与「缺少材料」界面。
-2. 过滤出可通过历练获得的材料，选任务副本。
-3. 走现有预算/倍率/领奖执行层，把剩余体力用掉。
+仍然需要决定/验证：
 
-需要先验证 / 决定的点：
-
-- **已确认**：缺料页每个来源行有「前往」；历练行打开地图并显示消耗精力（30/60）。但必须过滤「于采集区获取」「大世界击败…获取」等非体力来源，以及带周次数限制的行。
-- 缺多种材料/多个副本时的选择优先级；是否用「仅显示当前危情等级所需材料」开关作为预算边界。
-- 22:00 是否太晚（可能已溢出）；是否需要阈值触发或更早。
-- 如何接执行层：点击「前往」→ 地图「快速移动」→ 找入口 → 进入 → 自动战斗/领奖；或者读取缺料后回退到现有 `AutoTrainingTask`。自动历练目前尚未本机实跑，先用独立小预算验证。
+- **已确认**：缺料页每个来源行有「前往」；历练行打开地图并显示消耗精力（30/60）。自动选本只从 `training_options.SUPPORTED_CATEGORIES` 的普通副本名单里选，并排除带周限制的 `重案回顾`；因此也会跳过「于采集区获取」「大世界击败…获取」等非体力来源。
+- 当前按可见行从上到下选第一个；是否要按缺口、来源类型或优先级重排还没定。是否把「仅显示当前危情等级所需材料」开关作为预算边界也还没定；目前**沿用玩家留在该开关上的状态**，自动任务不会改它。
+- 22:00 是否太晚（可能已溢出）；是否需要阈值触发或更早。目前没有实现定时，也没有在任务里写死晚间时段。
+- **完整战斗/领奖实跑待补充**：低体力已验证能安全跳过，列表/预算入口已通过；因为本次账号只剩 3 点体力，还没有花 30 点走完 `前往/快速移动 → 寻路 → 战斗 → 结算领奖 → 回主界面`。如果后续实跑发现上游 `AutoTrainingTask` 的旧模板还有不匹配，需要继续在 `sp_ok_worker.py` 里做版本化补丁。
+- 另一件与本节点无关、但会影响“每日流程全绿”的现存问题：`AutoDailyTask` 的城市地产阶段在 23:18 之后两轮里等待 `MENU` 60 秒超时；提前等 15 秒再跑时，地产领取/余额核对反而成功，但领完又等 `HOME` 60 秒超时。需另行修复/复测。
 
 ### 离线解包试探（只读，2026-12-20）
 
