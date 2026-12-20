@@ -173,7 +173,14 @@ def _install_cardgame_policy():
             ):
                 self._log("停止，结算", t[:250])
                 return "idle"
-            if "桌边服务" in t and "下一回合" in t:
+            if "点击任意处继续" in t or "点击空白处继续" in t:
+                # Game 1.0.0.36 puts a dim tutorial/notice overlay over the
+                # table ("点击此处可以观察竞秘者").  Its OCR still contains
+                # "出牌/弃牌/回合", so playing the hand or reading the dimmed
+                # cards fails.  Dismiss the prompt first, then re-read.
+                self._log("关闭全屏提示，继续")
+                self._click(*cg.FIX["继续"], 1.4)
+            elif "桌边服务" in t and "下一回合" in t:
                 if not self._shop(ls):
                     return "idle"
                 self._click(*cg.SHOP_NEXT, 1.3)
@@ -476,26 +483,14 @@ def _install_start_task():
                 self.log_info("检测到红藤界面，直接交给红藤任务继续。", notify=False)
                 return
             self.log_info("开始自动进入红藤秘弈。", notify=False)
-            deadline = time.monotonic() + 240
-            world = None
-            while time.monotonic() < deadline:
-                if self.exit_is_set():
-                    raise TaskDisabledException()
-                self._handle_update_restart()
-                world = self._find_text(["功能轮盘"], timeout=0.0, threshold=0.35)
-                if world is not None:
-                    break
-                self.sleep(0.8)
-            if world is None:
-                raise RuntimeError("未检测到游戏主界面（功能轮盘），无法打开城中动向。")
+            self._wait_world_hud(240)
             focus_game_window()
             self.send_key("esc", after_sleep=1.5)
             self._click_text(["城中动向"], timeout=10, after=1.0)
             self._click_text(["万能事务"], timeout=35, after=1.5)
             self._click_text(["红藤秘弈"], timeout=20, after=1.2)
             self._click_text(["快速移动"], timeout=20, after=2.0)
-            if self._find_text(["功能轮盘"], timeout=90, threshold=0.35) is None:
-                raise RuntimeError("快速移动后未回到可操作的游戏画面。")
+            self._wait_world_hud(90)
             self.sleep(1.5)
             for _attempt in range(4):
                 focus_game_window()
