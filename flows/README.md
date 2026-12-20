@@ -57,7 +57,7 @@ python -B scripts/run_flow.py --task sp.coffee
 
 ## 白银之城·红藤卡牌专用 Flow
 
-[红藤卡牌流程](sp-cardgame.json) 的步骤为：`sp.start` 启动并登录游戏、自动从主界面进入红藤秘弈，`AutoCardGameTask` 运行红藤卡牌推关，`sp.close` 关闭游戏。它不执行日常、咖啡工坊等其它任务。`sp.start` 节点通过 `Enter Redvine` 配置自动完成「城中动向 → 万能事务 → 红藤秘弈 → 快速移动 → 与牌桌交互」，无需先手动打开红藤玩法。当前已开启奖励领取（`Claim Rewards=true`），每次领奖会消耗 5 行程；不想领奖时可在「编排」页关闭该节点的 `Claim Rewards`。
+[红藤卡牌流程](sp-cardgame.json) 的步骤为：`sp.start` 启动并登录游戏、自动从主界面进入红藤秘弈，`AutoCardGameTask` 运行红藤卡牌推关，`sp.close` 关闭游戏。它不执行日常、咖啡工坊等其它任务。`sp.start` 节点通过 `Enter Redvine` 配置自动完成「城中动向 → 万能事务 → 红藤秘弈 → 快速移动 → 与牌桌交互」，无需先手动打开红藤玩法。当前已开启奖励领取（`Claim Rewards=true`），会消耗空闲行程；具体扣除以游戏结算提示为准，不想领奖时可在「编排」页关闭该节点的 `Claim Rewards`。
 
 红藤任务会优先接续未完成的对局：关卡选择页出现「继续游戏」时会继续当前进度，不会点「结算」重置；需要新开局时会自动选择已解锁的最高难度（难度 I–VIII 中最高的一项）。`sp.start` 如果发现游戏已经停在红藤界面（对战、结算或关卡选择），会把当前界面直接交给 `AutoCardGameTask` 处理，不会重复进入。
 

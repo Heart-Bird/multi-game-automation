@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "name": "白银之城·红藤卡牌",
-  "description": "启动/登录白银之城后只运行红藤卡牌推关，结束关闭游戏；不执行日常、咖啡工坊等其它玩法。已开启奖励领取（每次消耗 5 行程）；不想领奖时可在节点配置中关闭 Claim Rewards。",
+  "description": "启动/登录白银之城后只运行红藤卡牌推关，结束关闭游戏；不执行日常、咖啡工坊等其它玩法。已开启奖励领取，会消耗空闲行程（实际以游戏结算提示为准）；不想领奖时可在节点配置中关闭 Claim Rewards。",
   "steps": [
     {"task": "sp.start", "on_error": "stop", "retry": 1, "timeout_sec": 720, "config_overrides": {"Enter Redvine": true}},
     {"task": "sp.cardgame", "config_overrides": {"Claim Rewards": true}}

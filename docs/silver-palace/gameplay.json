@@ -1,0 +1,364 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-20T22:25:00+08:00",
+  "game": {
+    "id": "silver-palace",
+    "name_zh": "白银之城",
+    "name_en": "Silver Palace",
+    "platform": "Windows PC",
+    "locale": "zh-CN",
+    "client_version_observed": "1.0.0.36",
+    "resolution_observed": "1920x1080",
+    "ok_spa_version": "v0.15.8"
+  },
+  "evidence_levels": {
+    "live": "本机通过自动化实跑验证",
+    "upstream-doc": "当前 OK-SPA 随附文档",
+    "external-doc": "其他项目文档或社区资料，本机未验证",
+    "mixed": "上游文档与本机信号兼有，存在冲突或待核实",
+    "todo": "待验证"
+  },
+  "resources": [
+    {
+      "id": "stamina",
+      "names": ["体力", "精力"],
+      "used_by": ["training", "hilbert_hotel"],
+      "costs": {
+        "training_normal": 30,
+        "training_double": 60,
+        "training_weekly_case_review": 60
+      },
+      "evidence": "external-doc",
+      "notes": [
+        "其他项目文档写到上限约 240、每日活跃度消耗目标 150；本机未实测",
+        "双倍领奖消耗双倍体力，固定次数按领奖次数计"
+      ]
+    },
+    {
+      "id": "free_time",
+      "names": ["自由时间", "行程", "空闲行程"],
+      "used_by": ["cardgame_reward_claim", "royal_equestrian", "uncover_peril"],
+      "evidence": "mixed",
+      "notes": [
+        "红藤卡牌领奖使用空闲行程；跳过领奖不消耗",
+        "OK-SPA 任务说明写每次领奖 5 行程，但 2026-12-20 本机 8/8 结算提示 OCR 为「消耗：40」；实际以游戏结算页为准"
+      ]
+    },
+    {
+      "id": "coffee_opportunity",
+      "names": ["营业机会", "营业体力"],
+      "used_by": ["coffeehouse"],
+      "evidence": "upstream-doc",
+      "notes": ["与历练体力分开；咖啡任务不会购买或补充体力"]
+    }
+  ],
+  "navigation": {
+    "login": [
+      "标题画面右上角「登入」",
+      "客户端 1.0.0.36 出现「一键登录」弹窗，OCR 点击",
+      "旧登录界面可能由 login_title 模板匹配，点击点约 (960,761)",
+      "等待加载后必须确认大世界 HUD（OCR 到 H+Alt，或文字「功能轮盘」）才交给后续任务"
+    ],
+    "world_hud_markers": {
+      "primary": "左上 H + 右上 Alt（OCR 实测可读）",
+      "also_visible": "右下角「功能轮盘 Tab」",
+      "note": "任务帧 OCR 经常读不到「功能轮盘」，自动入口因此同时接受 H+Alt"
+    },
+    "world_update_prompt": "「更新已完成，请重新启动游戏」→ 点确认 → 等旧进程退出 → sp.start 失败并由 retry: 1 重启",
+    "main_menu": "大世界 Esc",
+    "paths": {
+      "city_estate": ["Esc", "城中动向", "地产", "城市地产"],
+      "redvine": ["Esc", "城中动向", "万能事务", "红藤秘弈", "快速移动", "牌桌方向 W", "F"],
+      "coffeehouse": ["Esc", "城中动向", "万能事务", "咖啡工坊", "快速移动", "接待处方向", "F"],
+      "roam_rewards": ["Esc", "待办事项", "城中漫游"],
+      "training": ["待办事项", "漫游", "历练"]
+    }
+  },
+  "activities": [
+    {
+      "id": "city_estate",
+      "name": "城市地产 · 普通收益",
+      "entry": ["Esc", "城中动向", "地产"],
+      "consumes": [],
+      "automation": {
+        "platform_task": "sp.estate",
+        "ok_spa_task": "AutoEstateTask",
+        "flows": ["sp-daily"],
+        "enabled_in_current_flow": true,
+        "live_verified": true
+      },
+      "details": [
+        "每日流程已打开 Read Only=false；可领取时点击并核对余额/冷却，冷却中跳过",
+        "Accept One Extra Column=true，兼容到账比预告多 1 的取整差",
+        "返回主界面的连续 Esc 在 1.0.0.36 菜单转场可能被吞，sp_ok_worker.py 返回步骤加 1.5 秒间隔与重试"
+      ],
+      "evidence": "live"
+    },
+    {
+      "id": "roam_rewards",
+      "name": "城中漫游奖励",
+      "entry": ["Esc", "待办事项", "城中漫游"],
+      "consumes": [],
+      "automation": {
+        "platform_step": "AutoDailyTask:roam",
+        "flows": ["sp-daily"],
+        "enabled_in_current_flow": true,
+        "live_verified": true
+      },
+      "details": ["免费奖励；包含已完成任务行与 20–100 活跃度档位礼包"],
+      "evidence": "live"
+    },
+    {
+      "id": "detective_pass",
+      "name": "侦探行令（纪事/行录）",
+      "entry": ["Esc", "侦探行令"],
+      "consumes": [],
+      "automation": {
+        "platform_step": "AutoDailyTask:pass",
+        "flows": [],
+        "enabled_in_current_flow": false,
+        "live_verified": false
+      },
+      "details": ["免费奖励", "2026-12-20 在 1.0.0.36 上菜单模板未识别到入口（The game menu did not show the target entry），已从每日流程关闭"],
+      "evidence": "live"
+    },
+    {
+      "id": "stage_plan",
+      "name": "阶段计划",
+      "entry": ["Esc", "阶段计划"],
+      "consumes": [],
+      "automation": {
+        "platform_step": "AutoDailyTask:plan",
+        "flows": [],
+        "enabled_in_current_flow": false,
+        "live_verified": false
+      },
+      "details": ["免费奖励（红点阶段奖励）", "同样因菜单模板识别失败暂时关闭"],
+      "evidence": "live"
+    },
+    {
+      "id": "training",
+      "name": "自动历练",
+      "entry": ["待办事项", "漫游", "历练", "选择分类", "选择副本"],
+      "consumes": ["stamina"],
+      "automation": {
+        "platform_task": "AutoTrainingTask",
+        "ok_spa_task": "AutoTrainingTask",
+        "flows": [],
+        "enabled_in_current_flow": false,
+        "live_verified": false,
+        "requires_selection": ["Training Dungeon Category", "具体副本"],
+        "categories_offered": ["日常筹备", "潜质探索", "行装整顿", "手法积累"],
+        "excluded_categories": ["重案回顾（需编队）"],
+        "modes": ["Until Stamina Runs Out", "Fixed Number of Runs"],
+        "multipliers": ["Auto", "1x", "2x"],
+        "runs_range": [1, 99],
+        "combat_timeout_sec_range": [30, 900]
+      },
+      "details": [
+        "默认未选择副本，不会运行",
+        "自动进入副本、选最高已解锁难度、战斗、核对领奖；不选队、不买体力",
+        "上游文档明确：目前只有离线测试，尚未完成真机端到端验证"
+      ],
+      "evidence": "upstream-doc"
+    },
+    {
+      "id": "coffeehouse",
+      "name": "咖啡工坊",
+      "entry": ["Esc", "城中动向", "万能事务", "咖啡工坊", "快速移动", "接待处附近", "F"],
+      "consumes": ["coffee_opportunity"],
+      "automation": {
+        "platform_task": "sp.coffee",
+        "ok_spa_task": "AutoCoffeeTask",
+        "preset": {"Mode": "Daily"},
+        "flows": [],
+        "enabled_in_current_flow": false,
+        "live_verified": false
+      },
+      "details": [
+        "模式：日常、速刷（5 杯/轮）、峰值；会实际营业并领奖，不购买/补充体力",
+        "v0.15.8 文档：可从大世界或主菜单自动前往；旧版要求先手动进入营业界面",
+        "本机尚未亲自验证"
+      ],
+      "evidence": "upstream-doc"
+    },
+    {
+      "id": "cardgame",
+      "name": "红藤卡牌",
+      "entry": ["Esc", "城中动向", "万能事务", "红藤秘弈", "快速移动", "牌桌方向 W", "F"],
+      "consumes": ["free_time when Claim Rewards=true"],
+      "automation": {
+        "platform_task": "sp.cardgame",
+        "ok_spa_task": "AutoCardGameTask",
+        "flow": "sp-cardgame",
+        "flow_config_overrides": {"Claim Rewards": true},
+        "task_default": {"Claim Rewards": false},
+        "live_verified": true
+      },
+      "details": [
+        "已接入自动入口；若已经位于红藤界面则直接开始",
+        "有未完成对局时点「继续游戏」；新局选最高已解锁难度",
+        "1.0.0.36 的变暗提示「点击此处可以观察竞秘者 / 点击任意处继续」必须先在 (960,900) 点击关闭，再识别手牌",
+        "旧 pilot 在「红藤尽头」字样处误停，本地补丁已去掉；仍保留真实结算/失败停止条件",
+        "2026-12-20 22:19 出现 8/8 竞秘成功领奖提示：OCR 显示「消耗：40」，任务日志「尝试领取奖励，行程 300」；已确认继续进入下一局"
+      ],
+      "evidence": "live"
+    },
+    {
+      "id": "royal_equestrian",
+      "name": "皇家骑术竞技赛",
+      "entry": null,
+      "consumes": ["free_time"],
+      "automation": {
+        "platform_task": null,
+        "flows": [],
+        "live_verified": false
+      },
+      "details": ["本平台未接入；Xicheng-Z/ok-sp 有对应自动任务；入口和消耗细节未在本机验证"],
+      "evidence": "external-doc"
+    },
+    {
+      "id": "uncover_peril",
+      "name": "侦破高危人员",
+      "entry": null,
+      "consumes": ["free_time"],
+      "automation": {"platform_task": null, "flows": [], "live_verified": false},
+      "details": ["本平台未接入；公开资料未见成熟实现"],
+      "evidence": "external-doc"
+    },
+    {
+      "id": "hilbert_hotel",
+      "name": "希尔伯特旅馆",
+      "entry": null,
+      "consumes": ["stamina for 住宿激励"],
+      "automation": {"platform_task": null, "flows": [], "live_verified": false},
+      "details": ["本平台未接入；Els00Qan/ok-sp 有自动化（含单局预算、默认 60 点、自动过门等）", "入口和本机规则待验证"],
+      "evidence": "external-doc"
+    }
+  ],
+  "flows": [
+    {
+      "id": "sp-daily",
+      "name": "白银之城每日流程",
+      "file": "flows/sp-daily.json",
+      "steps": [
+        {"task": "sp.start", "retry": 1, "config_overrides": {}},
+        {
+          "task": "sp.daily",
+          "config_overrides": {
+            "Accept One Extra Column": true,
+            "Claim Pass Rewards": false,
+            "Claim Stage Plan Rewards": false
+          },
+          "implicit_legacy_preset": {
+            "Read Only (No Claim)": false,
+            "Claim Daily Rewards": true
+          }
+        }
+      ],
+      "finally": ["sp.close"],
+      "effective_enabled_steps": ["城市地产收益", "城中漫游奖励"],
+      "effective_disabled_steps": ["pass", "plan", "signin", "mail", "training"],
+      "contains": [],
+      "excludes": ["sp.coffee", "sp.cardgame"],
+      "last_verified": {
+        "date": "2026-12-20",
+        "run_id": "20261220-194659-ee0bc132",
+        "result": "completed"
+      }
+    },
+    {
+      "id": "sp-cardgame",
+      "name": "白银之城·红藤卡牌",
+      "file": "flows/sp-cardgame.json",
+      "steps": [
+        {"task": "sp.start", "retry": 1, "timeout_sec": 720, "config_overrides": {"Enter Redvine": true}},
+        {"task": "sp.cardgame", "config_overrides": {"Claim Rewards": true}}
+      ],
+      "finally": ["sp.close"],
+      "last_verified": {
+        "date": "2026-12-20",
+        "run_id": "20261220-221322-b9216da0",
+        "result": "running; reward prompt appeared at 22:19 and claim attempted"
+      }
+    }
+  ],
+  "automation_files": [
+    {"path": "scripts/sp_ok_worker.py", "role": "无头任务包装器；SpStartTask 登录/更新提示/主界面/红藤入口；红藤和地产的版本化兼容补丁"},
+    {"path": "scripts/sp_quick_launch.py", "role": "子会话内快速启动助手；只认当前会话进程，保持握手共享内存存活"},
+    {"path": "scripts/sp_quick_launch_legacy.py", "role": "v0.15.1 直接启动握手实现；v0.15.8 官方启动器 UI 路径不适合子会话，故固定使用此实现"},
+    {"path": "scripts/sp_session.py", "role": "当前子会话的白银之城进程/窗口辅助"},
+    {"path": "scripts/run_flow.py", "role": "旧命令行 Flow 入口；平台运行时由 backend flow_runner_worker 执行"},
+    {"path": "backend/app/services/catalog_service.py", "role": "平台节点与 sp.* 旧别名映射"},
+    {"path": "backend/app/services/flow_runner_worker.py", "role": "Flow 执行器（retry / finally / run_dir 日志）"},
+    {"path": "backend/app/services/twin_controller.py", "role": "子会话 RDP host、代理和 flow 生命周期"},
+    {"path": ".tools/OK-SPA/working", "role": "本机 OK-SPA v0.15.8 上游源码和文档（未纳入 git，工具更新会覆盖）"}
+  ],
+  "known_issues": [
+    "城市地产：预告到账可能多 1（启用 Accept One Extra Column）；返回主界面 Esc 需要延迟和重试",
+    "侦探行令/阶段计划：游戏 1.0.0.36 菜单模板识别不到入口，当前每日流程关闭",
+    "红藤：点击「任意处继续」前的变暗提示层会让手牌识别为 0；需先关闭",
+    "登录后不能只看登录画面消失，必须等到 H+Alt 主界面可读",
+    "OK-SPA v0.15.8 的 quick_launch 改为操作官方启动器 UI，必须保留本仓库 legacy 直接启动实现",
+    "咖啡工坊 v0.15.8 自动入口、自动历练均未在本机实跑",
+    "红藤领奖提示实见「消耗：40」，与上游文档「每次 5」不一致，需以游戏界面核对实际行程扣除"
+  ],
+  "external_research": [
+    {
+      "name": "Els00Qan/ok-sp",
+      "url": "https://github.com/Els00Qan/ok-sp",
+      "relevance": "最接近的清体力预算方案",
+      "stamina_feature": "每日任务→按预算清体力；预选分类/副本；单双倍；按余额算份数，默认每次最多 210 点；有补充活跃度、一键派遣、计划任务/队列",
+      "selection_mode": "手动预选分类与副本",
+      "docs_url": "https://github.com/Els00Qan/ok-sp/blob/main/%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E.md",
+      "uses_cultivation_target_or_material_gaps": false
+    },
+    {
+      "name": "Xicheng-Z/ok-sp",
+      "url": "https://github.com/Xicheng-Z/ok-sp",
+      "relevance": "历练预算/预留精力控制最细",
+      "stamina_feature": "一键日常可选历练；独立自动历练；单倍 30/双倍 60；最多连续 3 场/预算 180；预留精力 0–240；核对回执",
+      "selection_mode": "手动预选分类与副本",
+      "docs_url": "https://github.com/Xicheng-Z/ok-sp/blob/main/docs/combat.md",
+      "uses_cultivation_target_or_material_gaps": false
+    },
+    {
+      "name": "yiboTvT/ok-spa",
+      "url": "https://github.com/yiboTvT/ok-spa",
+      "relevance": "本平台当前使用的上游",
+      "stamina_feature": "AutoTrainingTask；刷到体力不足/固定次数/Auto·1x·2x；上游文档标注仅离线测试、未真机端到端验证",
+      "selection_mode": "手动选择分类和副本",
+      "uses_cultivation_target_or_material_gaps": false
+    },
+    {
+      "name": "Gloaming02/silverpalace-auto",
+      "url": "https://github.com/Gloaming02/silverpalace-auto",
+      "relevance": "活动专项",
+      "stamina_feature": "仅咖啡/红藤；无历练或普通清体力编排",
+      "selection_mode": "不涉及",
+      "uses_cultivation_target_or_material_gaps": false
+    }
+  ],
+  "ideas": [
+    {
+      "id": "cultivation_target_stamina",
+      "title": "按当前培养目标与缺料自动清体力",
+      "status": "not_implemented",
+      "proposal": "22:00 后若体力还有剩余，读取当前培养目标 → 看缺什么材料 → 选对应历练副本 → 走预算/倍率执行层消耗剩余体力。",
+      "external_prior_art": "未找到读取培养目标或缺少材料的公开自动化实现；现有项目都要求手动预选副本。",
+      "open_questions": [
+        "缺料页是否支持「前往/获取」直接跳到副本；若否需维护材料→副本映射表",
+        "哪些材料能通过历练获得；是否排除采集/商店/活动/周本材料",
+        "多个缺口时的优先级；是否受每日/每周次数限制",
+        "22:00 是否太晚；是否要按阈值或更早触发",
+        "是否需要先验证自动历练的真实机器可运行性"
+      ]
+    }
+  ],
+  "local_evidence_runs": [
+    {"run_id": "20261220-194301-79cf44c1", "outcome": "城市地产实领成功并返回，后续 pass/plan 失败，促成关闭它们"},
+    {"run_id": "20261220-194659-ee0bc132", "outcome": "稳定每日流程 completed"},
+    {"run_id": "20261220-220243-1e67e5c3", "outcome": "红藤首次成功进入/出牌，发现提示层问题并修复"},
+    {"run_id": "20261220-221322-b9216da0", "outcome": "红藤 Claim Rewards=true，22:19 出现领奖提示并尝试领取后继续"}
+  ]
+}

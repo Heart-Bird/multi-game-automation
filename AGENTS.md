@@ -1,0 +1,49 @@
+# AGENTS.md
+
+本仓库是 Windows 上的多游戏自动化平台。与用户沟通默认用中文；用户要求直接推 `main`，不要另开 fork/PR。
+
+## 先读哪里
+
+- **白银之城（Silver Palace）玩法、入口、资源消耗和自动化映射**：先读
+  [`docs/silver-palace/README.md`](docs/silver-palace/README.md)，机器可读副本是
+  [`docs/silver-palace/gameplay.json`](docs/silver-palace/gameplay.json)。这两份是当前平台的白银之城知识入口。
+- 白银之城当前 Flow：[`flows/sp-daily.json`](flows/sp-daily.json)、[`flows/sp-cardgame.json`](flows/sp-cardgame.json)；
+  说明见 [`flows/README.md`](flows/README.md)。
+- 更早的外部工具/大世界调研：[`research/`](research/)（快照，不能代替上面的当前状态）。
+- 平台运行时主要入口：`backend/app/services/flow_runner_worker.py`、`flow_service.py`、`twin_controller.py`；
+  节点/旧别名映射在 `catalog_service.py`。
+
+## 白银之城工作规则
+
+- 当前本机 OK-SPA 是 **v0.15.8**，未修改过的上游源码在 `.tools/OK-SPA/working`（`.tools/` 被忽略，工具更新会覆盖）。
+  不要把 `.tools` 里的临时改动当成长期修复；长期兼容逻辑放在本仓库的 `scripts/sp_ok_worker.py` 等版本化文件里。
+- 上游升级后先复核我们的包装器/补丁：目前已知 v0.15.8 更换了 `quick_launch` API，必须由
+  `scripts/sp_quick_launch.py` 导入 `scripts/sp_quick_launch_legacy.py` 才能保持子会话直接启动。
+- 不确定游戏界面时，以实际截图/日志为准；每次实跑后的触发条件、入口、限制和失败点都要写回
+  `docs/silver-palace/` 两份文件（更新 `updated_at`，用 `live` / `upstream-doc` / `external-doc` 标注证据）。
+  教程页/菜单模板等易变内容尤其要注明观察时的客户端版本。
+- **上下文/资源敏感**：
+  - 每日流程目前是「求稳」版本：仅 `sp.start → AutoDailyTask（城市地产 + 城中漫游）→ sp.close`；
+    侦探行令、阶段计划、咖啡、红藤、历练都不在其中。不要擅自把它们加回每日流程。
+  - `sp-cardgame` 的 `Claim Rewards` 已按用户要求设为 true（会消耗行程）；不要擅自改回 false。
+    实际的行程扣除以游戏结算页为准：任务文档写 5，但本机 8/8 提示 OCR 到过「消耗：40」。
+  - 自动历练、咖啡工坊：平台节点已存在但尚未本机实跑；验证先用独立 Flow 和小预算（如固定 1 次 / 1x），
+    不要直接塞进稳定每日流程。上游明确标注自动历练只有离线测试。
+  - `AutoDailyTask` 的 `Read Only (No Claim)` / 领取守卫涉及真实资源；未经用户明确要求不要扩大领取范围。
+- 运行中的自动化不能随意打断。修改 Flow 文件/脚本不会热更新已启动的任务；要生效需用户同意后停止并重新运行。
+  用户说“让它继续跑”时，只做不影响进程的工作。
+- 测试一个 Flow 时，先查 `.tools/platform/twin/rdp_host_state.json` 或代理 `http://127.0.0.1:18766/health`
+  （端口是当前快照），看是否已有活动 run；运行计划/日志在 `.tools/flow-runs/<run_id>/`。
+  不要在已有活动 run 时另起一个。测试完按用户要求保留或停止，不要自行认为要关闭。
+- `.tools/OK-SPA/working/docs/` 是常用上游说明（`daily.md`、`estate.md`、`coffee.md`、`cardgame.md` 等）；
+  其中有的只适用于某个上游版本，和现网冲突时以实际日志为准并记录差异。
+- 截图/日志可能带 UID、账号信息；不要把原始敏感截图或日志提交，也不要写入知识文档。
+  仓库里 `.guide-research/` 是未跟踪的网页资料，不当成已确认事实，也不提交。
+
+## 常用校验
+
+- 改 `scripts/sp_ok_worker.py` 后至少 `python -m py_compile scripts/sp_ok_worker.py`。
+- 改知识库后校验 `python -c "import json;json.load(open('docs/silver-palace/gameplay.json',encoding='utf-8'))"`
+  并检查文档里所述文件/Flow 路径存在。
+- 提交前 `git status`、`git diff --check`；推送前先看 `origin/main` 是否有新提交（历史上有并行上游提交，
+  必要时 rebase 后再 `git push origin main`）。
