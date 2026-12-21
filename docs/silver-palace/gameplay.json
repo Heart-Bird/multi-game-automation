@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-21T09:25:00+08:00",
+  "updated_at": "2026-12-21T19:27:00+08:00",
   "game": {
     "id": "silver-palace",
     "name_zh": "白银之城",
@@ -387,6 +387,47 @@
     "stored_in": ".tools/platform/platform.db (local; ignored by git)",
     "note": "Native platform scheduler polls enabled schedules every 15 seconds and starts sp-daily; the flow itself has no time gate."
   },
+  "world_gathering_research": {
+    "date": "2026-12-21",
+    "file": "research/白银之城大世界采集与打怪素材自动化-2026-12-21.md",
+    "status": "external_research_not_live; did not modify game or create a collect Flow",
+    "conclusion": "截至 2026-12-21 未找到开箱即用、纯视觉、可从任意位置出发的大世界材料采集或自由刷怪掉落自动化成品。已有的自动远程收集/刷追踪怪能力来自 Lua Bridge、DLL 注入或内存修改，风险高，不建议接入。",
+    "pure_vision_ready_to_use": false,
+    "notable_parts": [
+      {"project": "Els00Qan/ok-sp", "version": "v0.2.15", "facts": ["巡游路线可录 W/A/S/D+时长+小地图/视角定位点并回放纠偏；代码明确巡游不点击不交互", "另有任务标记跟随和简化模式自动战斗；不负责材料点识别或采集", "v0.2.15 的按培养目标历练是助手内图鉴/库存/目标规划，不是读取游戏内培养目标缺料页"]},
+      {"project": "yiboTvT/ok-spa", "facts": ["辅助战斗/化解/闪避，不会移动、寻路或释放主动技能", "自动收集线索仅调查界面，不是大世界材料点"]},
+      {"project": "Xicheng-Z/ok-sp", "facts": ["自动战斗是单场/已在战斗状态接手；无自由采集跑图"]},
+      {"project": "YXHXianYu/MaaSP, ArsvineZhu/MaaSilverPalace", "facts": ["日常、历练清体力、悬赏缉录、旅馆、咖啡等；没有材料采集或野外刷怪循环"]},
+      {"project": "MurasakiYou/silver-palace-bureau", "facts": ["Exploration markers 只标记宝箱/包裹/探索物，不是采集材料/怪物点；Combat Assist 不移动；标记依赖 mod 注入"]},
+      {"project": "gtkdmg/svinoponos", "version": "2.0.2", "facts": ["纯外部视觉：小地图定位、路线排序、箭头/小地图路线、自动标记已开宝箱/包裹；不按键不驱动角色", "点位覆盖宝箱/迷失包裹/保险箱/谜题，不覆盖材料或怪物"]},
+      {"project": "aliuselly/silver-city-autopilot", "facts": ["只在战斗 HUD 出现后自动操作；需手动进入战斗；无成品 Release"]},
+      {"project": "nightofknife/Aura-Silverpalace", "facts": ["完整导航/实时坐标/跟随地面路线/单角色自动战斗；需 ACE guard/Lua Hook 注入", "collection-atlas 含 3997 点；无通用采集任务"]}
+    ],
+    "aura_collection_atlas": {
+      "total_points": 3997,
+      "by_layer": {"pickups": 2923, "treasures": 480, "tasks": 246, "landmarks": 183, "rumors": 129, "areas": 36},
+      "material_points": 319,
+      "material_kinds": {"金枝槲寄生": 89, "可回收白砂": 81, "小罐螺": 75, "短效电激核心": 74},
+      "liquid_silver_recovery_points": 166,
+      "collection_zones": 36,
+      "materials_inside_zones": 265,
+      "materials_outside_zones": 54,
+      "documented_limits": ["基于 PC 1.0.0.17 数据并部分对照 1.0.0.33，未保证与国服 1.0.0.36 完全一致", "refresh_type=1003 只分组，文档未据此推断刷新间隔或当前是否可取", "没有完整怪物刷新表/掉落表；34 个战斗点多为宝箱巡逻怪组", "进度读取与 Lua Bridge 注入绑定"]
+    },
+    "mechanics_clues": [
+      "本平台 live：培养目标缺料页有 于采集区获取 / 大世界击败【公司安保部】类敌人后获取 来源行",
+      "NGA 玩家：地图追踪材料会给具体位置；但材料常在屋顶、无高度标识、靠近未必有提示，外形不显眼",
+      "Game8：金属血爪由狼人掉落，可在地图 Track；击败一组后会自动指向下一处刷新点（搜索摘要，非本机验证）",
+      "NGA 玩家：怪物可能在追踪圈外活动，部分怪有时间/昼夜线索",
+      "公开攻略：每日 04:00 重置、每周一 04:00 重置；未找到材料/液银点精确刷新表"
+    ],
+    "recommended_next": [
+      "先观察一个材料采集点和一个可刷敌人组的追踪/交互/掉落流程，确认是否直接入包、如何确认成功",
+      "验证 ok-sp 跟随任务标记是否也跟随地图追踪的材料/怪物点；验证自动战斗能否自动接敌",
+      "可试 ok-sp 巡游路线录一小段到最近采集区；它仅移动不交互，需要另加 F/确认层",
+      "自研全自动才考虑静态 atlas + 小地图定位 + 逐点状态机，需处理高度层、障碍、刷新和动态敌人"
+    ]
+  },
   "automation_files": [
     {"path": "scripts/sp_ok_worker.py", "role": "无头任务包装器；SpStartTask 登录/更新提示/主界面/红藤入口；SpCultivationStaminaTask 读培养目标并交给 AutoTrainingTask；红藤、地产和历练的版本化兼容补丁"},
     {"path": "scripts/sp_quick_launch.py", "role": "子会话内快速启动助手；只认当前会话进程，保持握手共享内存存活"},
@@ -415,11 +456,11 @@
     {
       "name": "Els00Qan/ok-sp",
       "url": "https://github.com/Els00Qan/ok-sp",
-      "relevance": "最接近的清体力预算方案",
-      "stamina_feature": "每日任务→按预算清体力；预选分类/副本；单双倍；按余额算份数，默认每次最多 210 点；有补充活跃度、一键派遣、计划任务/队列",
-      "selection_mode": "手动预选分类与副本",
+    "relevance": "最接近的清体力预算方案；v0.2.15 新增按培养目标/图鉴规划历练",
+    "stamina_feature": "每日任务→按预算清体力；预选分类/副本；单双倍；按余额算份数，默认每次最多 210 点；有补充活跃度、一键派遣、计划任务/队列。v0.2.15 的「按培养目标规划历练」可在助手内选角色/绑定图鉴材料、扫背包库存、填缺口与单份保底，再按缺口÷保底换本；周本共享每周 3 次。",
+    "selection_mode": "手动预设副本；v0.2.15 起可按本地培养目标/图鉴与库存自动换本（目标/库存仍需助手内绑定/确认，不是读取游戏培养目标页）",
       "docs_url": "https://github.com/Els00Qan/ok-sp/blob/main/%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E.md",
-      "uses_cultivation_target_or_material_gaps": false
+    "uses_cultivation_target_or_material_gaps": true
     },
     {
       "name": "Xicheng-Z/ok-sp",
@@ -471,7 +512,7 @@
       "proposal": "若体力还有剩余，读取当前培养目标 → 看缺什么材料 → 选对应历练副本 → 走预算/倍率执行层消耗剩余体力；当前已接入每日流程，但尚未接固定时段调度。",
       "ui_finding": "2026-12-20 实机确认：Esc → 待办事项 → 历练 → 左栏「培养目标」已经显示「培养还需获取资源」：每行给出缺料数量、历练副本名、消耗精力 30/60 和「前往」按钮；也有采集区、大世界敌人等非体力来源。切换「仅显示当前危情等级所需材料」会过滤内容。",
       "implementation": "2026-12-20 已实现 sp.target_training → SpCultivationStaminaTask，并加入 sp-daily 的 AutoDailyTask 之后。读取缺料页，按 training_options.SUPPORTED_CATEGORIES 过滤，取最靠上的普通历练副本；写入配置后由 AutoTrainingTask 以 Until Stamina Runs Out / 1x 执行。不做时段判断；体力不足 30 时 completed 跳过。",
-      "external_prior_art": "公开项目中未找到读取培养目标或缺少材料的自动化；现有项目都要求手动预选副本。但游戏自身已经提供本想法所需的缺料→来源映射。",
+      "external_prior_art": "12-17 时未找到目标导向实现；12-21 复核发现 Els00Qan/ok-sp v0.2.15 已能按助手内绑定的培养目标/图鉴材料/库存自动规划历练换本（不是读取游戏内培养目标缺料页）。游戏自身已提供我们使用的缺料→来源映射。",
       "open_questions": [
         "稳定性：2026-12-21 首轮在战后奖励倍率页等待 10 秒识别失败（0 消耗），第二轮未改逻辑通过；如复现，用 %TEMP%\\mga_sp_training_failure.png 诊断，考虑只放宽该等待",
         "多个缺料行时当前取最靠上；未来是否按缺口数量/来源类型调整优先级",
