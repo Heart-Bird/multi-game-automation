@@ -1,13 +1,60 @@
 {
   "schema_version": 2,
   "name": "白银之城每日流程",
-  "description": "启动/登录白银之城，执行稳定版一键日常（城市地产收益 + 城中漫游奖励），然后读取当前培养目标的「培养还需获取资源」，从可见的普通历练缺口里选第一个，按 1x 自动刷到体力不足，最后关闭游戏。该步骤会真实消耗剩余体力，不做时段判断；想只在晚上跑，请把本流程安排在晚间。侦探行令、阶段计划、咖啡工坊和红藤卡牌仍不在日常流程中。",
+  "description": "启动/登录白银之城，执行一键日常（城市地产收益 + 城中漫游奖励 + 侦探行令纪事/行录免费奖励），然后读取当前培养目标的「培养还需获取资源」，从可见的普通历练缺口里选第一个，按 1x 自动刷到体力不足，最后关闭游戏。该步骤会真实消耗剩余体力，不做时段判断；想只在晚上跑，请把本流程安排在晚间。阶段计划、咖啡工坊和红藤卡牌仍不在日常流程中。",
   "steps": [
-    {"task": "sp.start", "on_error": "stop", "retry": 1},
-    {"task": "sp.daily", "config_overrides": {"Accept One Extra Column": true, "Claim Pass Rewards": false, "Claim Stage Plan Rewards": false}},
-    {"task": "sp.target_training", "on_error": "stop", "timeout_sec": 1800, "config_overrides": {"Training Mode": "Until Stamina Runs Out", "Training Runs": 3, "Training Claim Multiplier": "1x", "Training Combat Timeout (s)": 300}}
+    {
+      "id": "step_1_2d5665",
+      "tool": "ok-spa",
+      "task": "sp.start",
+      "enabled": true,
+      "on_error": "stop",
+      "retry": 1,
+      "timeout_sec": 420,
+      "config_overrides": {}
+    },
+    {
+      "id": "step_2_42971b",
+      "tool": "ok-spa",
+      "task": "AutoDailyTask",
+      "enabled": true,
+      "on_error": "continue",
+      "retry": 0,
+      "timeout_sec": 900,
+      "config_overrides": {
+        "Read Only (No Claim)": false,
+        "Claim Daily Rewards": true,
+        "Accept One Extra Column": true,
+        "Claim Pass Rewards": true,
+        "Claim Stage Plan Rewards": false
+      }
+    },
+    {
+      "id": "step_3_144610",
+      "tool": "ok-spa",
+      "task": "sp.target_training",
+      "enabled": true,
+      "on_error": "stop",
+      "retry": 0,
+      "timeout_sec": 1800,
+      "config_overrides": {
+        "Training Mode": "Until Stamina Runs Out",
+        "Training Runs": 3,
+        "Training Claim Multiplier": "1x",
+        "Training Combat Timeout (s)": 300
+      }
+    }
   ],
   "finally": [
-    {"task": "sp.close"}
+    {
+      "id": "finally_1_ec3f10",
+      "tool": "ok-spa",
+      "task": "sp.close",
+      "enabled": true,
+      "on_error": "continue",
+      "retry": 0,
+      "timeout_sec": 60,
+      "config_overrides": {}
+    }
   ]
 }

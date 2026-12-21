@@ -1,6 +1,6 @@
 # 白银之城（Silver Palace）玩法与自动化记录
 
-> 维护快照：2026-12-21 09:25（Asia/Shanghai）
+> 维护快照：2026-12-21 22:06（Asia/Shanghai）
 > 结构化数据：[gameplay.json](gameplay.json)
 > 本机环境：简体中文 PC 客户端 1.0.0.36，1920×1080，Windows 子会话；OK-SPA v0.15.8
 >
@@ -47,8 +47,8 @@
 |---|---|---|---|---|
 | **城市地产 · 普通收益** | Esc → 城中动向 → 地产 | 无体力 | `sp.estate` → `AutoEstateTask`；每日流程已启用 | **live**：领取、余额核对、冷却、返回主界面通过 |
 | **城中漫游奖励** | Esc → 待办事项 → 城中漫游 | 免费奖励 | `AutoDailyTask` 的 `roam` 步骤；每日流程已启用 | **live**：完成 |
-| **侦探行令（纪事/行录）** | Esc → 侦探行令 | 免费奖励 | `AutoDailyTask` 的 `pass` 步骤存在 | 每日流程中**已关闭**：当前 1.0.0.36 菜单模板识别不到入口 |
-| **阶段计划** | Esc → 阶段计划 | 免费奖励 | `AutoDailyTask` 的 `plan` 步骤存在 | 每日流程中**已关闭**：同上 |
+| **侦探行令（纪事/行录）** | Esc → 侦探行令 | 免费奖励 | `AutoDailyTask` 的 `pass` 步骤；sp-daily 中 `Claim Pass Rewards=true` | **每日流程中已开启**；2026-12-21 22:00 实跑 `Detective Pass rewards=completed`、`pass=nothing_ready`，页面识别通过；有红点时的一键收取尚未实际点击验证 |
+| **阶段计划** | Esc → 阶段计划 | 免费奖励 | `AutoDailyTask` 的 `plan` 步骤存在 | 每日流程中**已关闭**：当前 1.0.0.36 菜单模板识别不到入口 |
 | **自动历练** | Esc → 待办事项 → 历练 → 选分类/副本 | **真正体力**；单倍/双倍 | `AutoTrainingTask` 原语；`sp.target_training` 会从培养目标动态代选 | **新包装已接入每日流程并 live**（2026-12-21 09:13：3 场、90 体力、回执核验并回世界 HUD）；奖励倍率页偶发识别风险见 §6 |
 | **咖啡工坊** | Esc → 城中动向 → 万能事务 → 咖啡工坊 → 快速移动 → 接待处 F | 营业机会/体力 | `sp.coffee` → `AutoCoffeeTask`（默认 Mode=Daily） | 节点有、不在内置流程、**未实跑**；v0.15.8 文档称支持自动前往入口 |
 | **红藤卡牌** | Esc → 城中动向 → 万能事务 → 红藤秘弈 → 快速移动 → 牌桌 W/F | 默认跳过领奖则不耗；领奖耗空闲行程 | `sp.cardgame` → `AutoCardGameTask`；`sp-cardgame.json` | **live**：进入、续局、最高难度、出牌；已开启 `Claim Rewards=true` 并触发领奖流程 |
@@ -132,12 +132,12 @@
 ### 每日流程的实际配置
 
 - `sp.daily` 经旧别名映射到 `AutoDailyTask`，默认预设覆盖 `Read Only (No Claim)=false`、`Claim Daily Rewards=true`。
-- 当前 Flow 额外覆盖：`Accept One Extra Column=true`、`Claim Pass Rewards=false`、`Claim Stage Plan Rewards=false`。
-- `AutoDailyTask` 内部实际运行的步骤仍是 **城市地产收益 + 城中漫游奖励**；旁证日志 `Disabled daily steps: pass, plan, signin, mail, training`。它内部的 `training` 步骤仍关闭。
+- 当前 Flow 额外覆盖：`Accept One Extra Column=true`、`Claim Pass Rewards=true`、`Claim Stage Plan Rewards=false`（2026-12-21 晚按用户要求打开侦探行令）。
+- `AutoDailyTask` 内部实际运行的步骤是 **城市地产收益 + 城中漫游奖励 + 侦探行令（纪事/行录免费奖励）**；旁证日志 `Disabled daily steps: plan, signin, mail, training`。它内部的 `training` 步骤仍关闭。
 - `AutoDailyTask` 之后新增 **`sp.target_training`**（自定义节点 `SpCultivationStaminaTask`，在 `scripts/sp_ok_worker.py`）：打开培养目标 → 选第一个可见的普通历练来源 → 点击该分类 → 交给上游 `AutoTrainingTask` 执行。当前固定 `Training Mode=Until Stamina Runs Out`、`Training Claim Multiplier=1x`、`Training Combat Timeout (s)=300`，会真实消耗剩余体力，不做时段判断。
 - **定时计划**：平台自带的 `schedules` 表里有 `sp-daily-2200`（白银之城每日流程（22:00）），每天 22:00 触发 `sp-daily`，七天全选、enabled、auto_start_twin=true、after_action=disconnect。节点里仍不做时段判断，晚间限制只由这个平台定时计划提供。
-- **不含**咖啡工坊、红藤卡牌、签到、邮件、侦探行令、阶段计划。
-- 2026-12-20 19:48 的旧步骤完整通过（`sp.start → AutoDailyTask → sp.close`）。12-20 23:18/23:27 曾出现 `AutoDailyTask` 城市地产 60 秒 MENU/HOME 不可读超时，导致当时整条流程未全绿；12-21 09:07 与 09:13 两次完整流程中**没有复现**，地产均实际领取并返回成功。地产逻辑没有为这个历史问题改动，不能断言根因已消除；详见 §6。
+- **不含**咖啡工坊、红藤卡牌、签到、邮件、阶段计划。
+- 2026-12-20 19:48 的旧步骤完整通过（`sp.start → AutoDailyTask → sp.close`）。12-20 23:18/23:27 曾出现 `AutoDailyTask` 城市地产 60 秒 MENU/HOME 不可读超时，导致当时整条流程未全绿；12-21 09:07 与 09:13 两次完整流程中**没有复现**，地产均实际领取并返回成功；**12-21 22:00 的首次定时计划运行中，地产 MENU 60 秒超时又复现**（同一轮漫游和侦探行令仍 completed，新清体力节点也 completed，所以 `AutoDailyTask` failed、整条 Flow 未全绿）。地产逻辑没有为这个历史问题改动，根因仍未确认；详见 §6。
 
 ### 红藤流程的当前配置
 
@@ -182,6 +182,7 @@
 - `20261220-233318-534ff646`：在登录完成并等待约 15 秒后只跑 `AutoDailyTask`；城市地产实际领取并核对成功（余额 `363,543/155,532 → 376,768/155,988`，冷却 04:58），但之后 60 秒 HOME 不可读，任务仍报 partial；同一 Flow 的 `sp.target_training` 继续 completed。地产的超时是既有流程/界面识别问题，与本节点无代码依赖，尚需另行处理。
 - `20261221-090750-9e1180ef`：12-21 第一次全流程。`sp.start`、`AutoDailyTask`（地产 `33,421 / 1,152` 实领并返回、漫游领取）、`sp.close` 完成；`sp.target_training` 选实战锻炼并打进战斗，战后按 F 后 10 秒未识别到奖励倍率页，failed、0 体力扣除。
 - `20261221-091319-97fb1e47`：12-21 第二次全流程，**全部步骤 completed**。`AutoDailyTask` 地产 `290 / 10` 实领并返回（余额 `410,189 / 157,140 → 410,479 / 157,150`，冷却 04:59），漫游 nothing_ready；`sp.target_training` 从 103/240 开始，连续 3 场 1x、每场核验扣除 30、共 90 体力，前两场后用「再来一次」，最后回到世界 HUD；`sp.close` 完成。
+- `20261221-220012-0a1cad9d`：平台定时计划 `sp-daily-2200` **首次触发**（22:00:12），计划里确认 `Claim Pass Rewards=true`、`Claim Stage Plan Rewards=false`。`sp.start`、`sp.close` completed；`AutoDailyTask` failed：城市地产再次 `No readable MENU page for 60s`，同一轮 `城中漫游=completed`、`Detective Pass rewards=completed`、`Sections: roam=complete, pass=nothing_ready`（两个 pass tab 都没有红点，未实际点击一键收取）；`sp.target_training` completed，但当前可见材料没有普通历练来源，跳过、0 消耗。
 - 旧调研/参考资料：[research/白银之城自动化调研-2026-12-17.md](../../research/白银之城自动化调研-2026-12-17.md)、[research/大世界自动采集方案调研-2026-12-17.md](../../research/大世界自动采集方案调研-2026-12-17.md)。这些是外部工具调研，不是当前平台的实现记录。
 - 大世界采集/打怪素材自动化（2026-12-21 复核）：[research/白银之城大世界采集与打怪素材自动化-2026-12-21.md](../../research/白银之城大世界采集与打怪素材自动化-2026-12-21.md)。结论是暂未发现纯视觉的现成全自动方案；现有公开零件是 ok-sp 巡游路线、Aura collection-atlas、小地图定位/开战后自动战斗，具体注入类只作风险记录。
 

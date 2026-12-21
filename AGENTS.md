@@ -23,16 +23,16 @@
   `docs/silver-palace/` 两份文件（更新 `updated_at`，用 `live` / `upstream-doc` / `external-doc` 标注证据）。
   教程页/菜单模板等易变内容尤其要注明观察时的客户端版本。
 - **上下文/资源敏感**：
-  - 每日流程当前步骤：`sp.start → AutoDailyTask（城市地产 + 城中漫游）→ sp.target_training（按培养目标清体力）→ sp.close`。
+  - 每日流程当前步骤：`sp.start → AutoDailyTask（城市地产 + 城中漫游 + 侦探行令纪事/行录免费奖励）→ sp.target_training（按培养目标清体力）→ sp.close`。
     `sp.target_training` 会读取培养目标，选第一个可见的普通历练副本，交给 `AutoTrainingTask` 以 `Until Stamina Runs Out`、`1x` 真实消耗剩余体力（不做时段判断）。这是用户明确要求加入的；不要擅自改回关闭、改倍率或改变选本规则。
-    侦探行令、阶段计划、咖啡、红藤仍不在每日流程里，不要擅自加回去。
+    侦探行令已按用户要求打开（`Claim Pass Rewards=true`；OK-SPA 同一开关管理纪事和行录，有红点才一键收取，不买等级），不要擅自关掉；阶段计划、咖啡、红藤仍不在每日流程里，不要擅自加回去。
   - 平台原生「定时计划」已有 `sp-daily-2200`（白银之城每日流程（22:00））：每天 22:00（Asia/Shanghai 本地时间）、七天全选、enabled、`flow_id=sp-daily`、`auto_start_twin=true`、`after_action=disconnect`。它存在 `.tools/platform/platform.db`（不提交 git），`SchedulerService` 每 15 秒轮询一次；任务本身没有时间判断。要改时间/启停请改该平台的 schedules 记录，不要用 DSH 定时 prompt 代替。
   - `sp-cardgame` 的 `Claim Rewards` 已按用户要求设为 true（会消耗行程）；不要擅自改回 false。
     实际的行程扣除以游戏结算页为准：任务文档写 5，但本机 8/8 提示 OCR 到过「消耗：40」。
   - 自动历练：`sp.target_training` 已在 2026-12-21 09:13 的完整每日流程里实跑通过（3 场、1x、90 体力、回执核验、回世界 HUD）；09:07 首轮曾在战后奖励倍率页等 10 秒识别失败（0 消耗），重跑即通过。仍有偶发风险；若复现，先看 `%TEMP%\mga_sp_training_failure.png`，修它时优先在 `scripts/sp_ok_worker.py` 添加版本化补丁，不要直接改 `.tools`。当前已有 `training_flow._list_target` 的模板兜底（见知识库）；改前先读。
   - 咖啡工坊：平台节点已存在但尚未本机实跑；验证先用独立 Flow 和小预算，不要直接塞进每日流程。
   - `AutoDailyTask` 的 `Read Only (No Claim)` / 领取守卫涉及真实资源；未经用户明确要求不要扩大领取范围。
-  - `AutoDailyTask` 的城市地产在 2026-12-20 23:18/23:27 曾等待 MENU 60 秒超时（延后开始可领取但等 HOME 超时）；2026-12-21 两次完整流程（09:07、09:13）都实际领取并返回成功，未复现。根因未确认，复测每日流程时仍要核对地产。
+  - `AutoDailyTask` 的城市地产在 2026-12-20 23:18/23:27 曾等待 MENU 60 秒超时（延后开始可领取但等 HOME 超时）；2026-12-21 上午两次完整流程（09:07、09:13）实际领取并返回成功，但 22:00 定时运行又复现 60 秒 MENU 超时，根因仍未确认；复测每日流程时优先核对地产。
 - 运行中的自动化不能随意打断。修改 Flow 文件/脚本不会热更新已启动的任务；要生效需用户同意后停止并重新运行。
   用户说“让它继续跑”时，只做不影响进程的工作。
 - 测试一个 Flow 时，先查 `.tools/platform/twin/rdp_host_state.json` 或代理 `http://127.0.0.1:18766/health`
