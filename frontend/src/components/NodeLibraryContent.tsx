@@ -1,11 +1,15 @@
 import React, { useMemo, useState } from 'react'
-import { Plus, Search, Sparkles } from 'lucide-react'
+import { Play, Plus, Search, Sparkles } from 'lucide-react'
 import type { CatalogResponse, NodeTemplate } from '../types'
 
 interface Props {
   catalog: CatalogResponse | null
   compact?: boolean
-  onPick: (node: NodeTemplate, phase?: 'steps' | 'finally') => void
+  selectedNodeId?: string | null
+  disableRun?: boolean
+  onAdd: (node: NodeTemplate) => void
+  onInspect?: (node: NodeTemplate) => void
+  onQuickRun?: (node: NodeTemplate) => void
 }
 
 const CAT_LABELS: Record<string, string> = {
@@ -20,7 +24,15 @@ const CAT_LABELS: Record<string, string> = {
 
 const CAT_ORDER = ['lifecycle', 'daily', 'onetime', 'custom', 'trigger', 'system', 'debug']
 
-export const NodeLibraryContent: React.FC<Props> = ({ catalog, compact = false, onPick }) => {
+export const NodeLibraryContent: React.FC<Props> = ({
+  catalog,
+  compact = false,
+  selectedNodeId = null,
+  disableRun = false,
+  onAdd,
+  onInspect,
+  onQuickRun,
+}) => {
   const [toolTab, setToolTab] = useState<string>('all')
   const [query, setQuery] = useState('')
 
@@ -54,7 +66,7 @@ export const NodeLibraryContent: React.FC<Props> = ({ catalog, compact = false, 
 
   return (
     <div className="flex h-full flex-col">
-      {/* Search + wrapped filter pills (no horizontal scrollbar) */}
+      {/* Search + wrapped filter pills */}
       <div className="space-y-2.5 border-b border-slate-200/80 p-3.5 dark:border-slate-800">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -70,7 +82,7 @@ export const NodeLibraryContent: React.FC<Props> = ({ catalog, compact = false, 
           <button
             type="button"
             onClick={() => setToolTab('all')}
-            className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-all ${
+            className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
               toolTab === 'all'
                 ? 'bg-indigo-600 text-white shadow-sm'
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
@@ -83,7 +95,7 @@ export const NodeLibraryContent: React.FC<Props> = ({ catalog, compact = false, 
               type="button"
               key={t.id}
               onClick={() => setToolTab(t.id)}
-              className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-all ${
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                 toolTab === t.id
                   ? t.id === 'ok-ap'
                     ? 'bg-sky-500 text-white shadow-sm'
@@ -125,14 +137,23 @@ export const NodeLibraryContent: React.FC<Props> = ({ catalog, compact = false, 
                             ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-200 dark:border-emerald-500/30'
                             : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
                   const desc = node.description && node.description !== node.title ? node.description : ''
+                  const isSelected = selectedNodeId === node.id
                   return (
-                    <button
+                    <div
                       key={node.id}
-                      type="button"
-                      onClick={() => onPick(node)}
-                      className="group flex w-full items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white p-2.5 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow-card-hover active:scale-[0.98] dark:border-slate-800 dark:bg-slate-900/90 dark:hover:border-indigo-500/60"
+                      className={`group flex w-full items-center justify-between gap-2 rounded-xl border bg-white p-2.5 shadow-sm transition-colors dark:bg-slate-900/90 ${
+                        isSelected
+                          ? 'border-indigo-400 ring-2 ring-indigo-500/20 dark:border-indigo-400'
+                          : 'border-slate-200/80 hover:border-indigo-300 dark:border-slate-800 dark:hover:border-indigo-500/60'
+                      }`}
                     >
-                      <div className="min-w-0 flex-1">
+                      <button
+                        type="button"
+                        onClick={() => onInspect?.(node)}
+                        disabled={!onInspect}
+                        title={onInspect ? '点击配置参数或试跑' : undefined}
+                        className={`min-w-0 flex-1 text-left ${onInspect ? 'cursor-pointer' : 'cursor-default'}`}
+                      >
                         <div className="flex items-center gap-1.5">
                           <span className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${badge}`}>
                             {node.tool_id === 'ok-nte'
@@ -150,11 +171,32 @@ export const NodeLibraryContent: React.FC<Props> = ({ catalog, compact = false, 
                           </span>
                         </div>
                         {desc && <div className="mt-0.5 truncate text-[11px] text-slate-400">{desc}</div>}
+                      </button>
+
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {onQuickRun && (
+                          <button
+                            type="button"
+                            disabled={disableRun}
+                            onClick={() => onQuickRun(node)}
+                            title="直接试跑此任务"
+                            aria-label={`直接试跑 ${node.title}`}
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-600 transition-colors hover:bg-emerald-600 hover:text-white active:scale-95 disabled:opacity-40 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500 dark:hover:text-white"
+                          >
+                            <Play className="h-3.5 w-3.5 fill-current" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onAdd(node)}
+                          title="添加到当前流程"
+                          aria-label={`添加 ${node.title} 到流程`}
+                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-600 transition-colors hover:bg-indigo-600 hover:text-white active:scale-95 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:bg-indigo-500 dark:hover:text-white"
+                        >
+                          <Plus className="h-4 w-4" />
+                        </button>
                       </div>
-                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500 transition-colors group-hover:bg-indigo-600 group-hover:text-white dark:bg-slate-800 dark:text-slate-300">
-                        <Plus className="h-4 w-4" />
-                      </span>
-                    </button>
+                    </div>
                   )
                 })}
               </div>

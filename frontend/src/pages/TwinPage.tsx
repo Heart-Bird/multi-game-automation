@@ -15,10 +15,12 @@ import {
   Unplug,
 } from 'lucide-react'
 import { api, wsUrl } from '../api'
-import type { TwinStatus } from '../types'
+import { SESSION_LABELS } from '../types'
+import type { SessionTarget, TwinStatus } from '../types'
 
 interface Props {
   twin: TwinStatus | null
+  desktop: TwinStatus | null
   onRefreshTwin: () => Promise<void>
   onToast: (msg: string, isErr?: boolean) => void
 }
@@ -37,7 +39,10 @@ const HOTKEYS: { label: string; payload: Record<string, any> }[] = [
   { label: '滚轮↓', payload: { type: 'wheel', delta: -240 } },
 ]
 
-export const TwinPage: React.FC<Props> = ({ twin, onRefreshTwin, onToast }) => {
+export const TwinPage: React.FC<Props> = ({ twin: child, desktop, onRefreshTwin, onToast }) => {
+  const [target, setTarget] = useState<SessionTarget>('twin')
+  const twin = target === 'twin' ? child : desktop
+  const targetName = SESSION_LABELS[target]
   const [busyAction, setBusyAction] = useState<string | null>(null)
   const [previewOn, setPreviewOn] = useState(true)
   const [quality, setQuality] = useState<'eco' | 'balanced' | 'hd'>('balanced')
@@ -83,7 +88,7 @@ export const TwinPage: React.FC<Props> = ({ twin, onRefreshTwin, onToast }) => {
     let retryTimer: ReturnType<typeof setTimeout> | undefined
 
     const connect = () => {
-      const ws = new WebSocket(wsUrl(`/ws/twin/stream?quality=${quality}`))
+      const ws = new WebSocket(wsUrl(`/ws/twin/stream?quality=${quality}&target=${target}`))
       ws.binaryType = 'arraybuffer'
       socket = ws
 
@@ -132,7 +137,7 @@ export const TwinPage: React.FC<Props> = ({ twin, onRefreshTwin, onToast }) => {
       clearTimeout(retryTimer)
       socket?.close()
     }
-  }, [isActive, sessionId, previewOn, quality])
+  }, [isActive, sessionId, previewOn, quality, target])
 
   useEffect(() => {
     if (!isActive || !controlEnabled) {
@@ -140,19 +145,19 @@ export const TwinPage: React.FC<Props> = ({ twin, onRefreshTwin, onToast }) => {
       inputWsRef.current = null
       return
     }
-    const ws = new WebSocket(wsUrl('/ws/twin/input'))
+    const ws = new WebSocket(wsUrl(`/ws/twin/input?target=${target}`))
     inputWsRef.current = ws
     return () => {
       ws.close()
     }
-  }, [isActive, controlEnabled])
+  }, [isActive, sessionId, controlEnabled, target])
 
   const sendInput = (ev: Record<string, any>) => {
     const ws = inputWsRef.current
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(ev))
     } else {
-      api.sendTwinInput(ev).catch(() => {})
+      api.sendTwinInput(ev, target).catch(() => {})
     }
   }
 
@@ -225,7 +230,7 @@ export const TwinPage: React.FC<Props> = ({ twin, onRefreshTwin, onToast }) => {
     if (!textToSend) return
     sendInput({ type: 'text', text: textToSend })
     setTextToSend('')
-    onToast('已发送文本到分身')
+    onToast(`已发送文本到${targetName}`)
   }
 
   return (
@@ -246,19 +251,21 @@ export const TwinPage: React.FC<Props> = ({ twin, onRefreshTwin, onToast }) => {
             <div>
               <div className="text-sm font-bold text-slate-900 dark:text-white">
                 {twin?.state === 'active'
-                  ? '分身运行中'
+                  ? `${targetName}可用`
                   : twin?.state === 'disconnected'
-                    ? '分身已断连'
-                    : '分身未开启'}
+                    ? `${targetName}已断连`
+                    : `${targetName}不可用`}
               </div>
               <div className="text-xs text-slate-500 dark:text-slate-400">
                 {twin?.state === 'active'
                   ? twin.foreground_process
                     ? `当前前台：${twin.foreground_process}`
                     : '下方可预览画面或开启触控操作'
-                  : twin?.saved_account
-                    ? '已配置自动登录'
-                    : '未配置自动登录'}
+                  : target === 'desktop'
+                    ? '请先登录 Windows 主桌面'
+                    : twin?.saved_account
+                      ? '已配置自动登录'
+                      : '未配置自动登录'}
               </div>
             </div>
           </div>
@@ -272,46 +279,48 @@ export const TwinPage: React.FC<Props> = ({ twin, onRefreshTwin, onToast }) => {
           </button>
         </div>
 
-        <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-          <button
-            disabled={!!busyAction || twin?.state === 'active'}
-            onClick={() => runAction('开启分身', () => api.startTwin())}
-            className="flex items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 py-2.5 text-xs font-semibold text-white shadow-sm transition-all hover:brightness-105 disabled:opacity-35"
-          >
-            <Power className="h-4 w-4" />
-            {busyAction === '开启分身' ? '开启中...' : '开启分身'}
-          </button>
+        {target === 'twin' && (
+          <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <button
+              disabled={!!busyAction || twin?.state === 'active'}
+              onClick={() => runAction('开启分身', () => api.startTwin())}
+              className="flex items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 py-2.5 text-xs font-semibold text-white shadow-sm transition-all hover:brightness-105 disabled:opacity-35"
+            >
+              <Power className="h-4 w-4" />
+              {busyAction === '开启分身' ? '开启中...' : '开启分身'}
+            </button>
 
-          <button
-            disabled={!!busyAction || twin?.state !== 'disconnected'}
-            onClick={() => runAction('重连分身', () => api.reconnectTwin())}
-            className="flex items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-violet-600 py-2.5 text-xs font-semibold text-white shadow-sm transition-all hover:brightness-105 disabled:opacity-35"
-          >
-            <RefreshCw className="h-4 w-4" />
-            {busyAction === '重连分身' ? '重连中...' : '重连分身'}
-          </button>
+            <button
+              disabled={!!busyAction || twin?.state !== 'disconnected'}
+              onClick={() => runAction('重连分身', () => api.reconnectTwin())}
+              className="flex items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-violet-600 py-2.5 text-xs font-semibold text-white shadow-sm transition-all hover:brightness-105 disabled:opacity-35"
+            >
+              <RefreshCw className="h-4 w-4" />
+              {busyAction === '重连分身' ? '重连中...' : '重连分身'}
+            </button>
 
-          <button
-            disabled={!!busyAction || twin?.state !== 'active'}
-            onClick={() => runAction('断连分身', () => api.disconnectTwin())}
-            className="flex items-center justify-center gap-1.5 rounded-2xl border border-amber-200 bg-amber-50 py-2.5 text-xs font-semibold text-amber-700 hover:bg-amber-100 disabled:opacity-35 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200"
-          >
-            <Unplug className="h-4 w-4" />
-            {busyAction === '断连分身' ? '断连中...' : '断连分身'}
-          </button>
+            <button
+              disabled={!!busyAction || twin?.state !== 'active'}
+              onClick={() => runAction('断连分身', () => api.disconnectTwin())}
+              className="flex items-center justify-center gap-1.5 rounded-2xl border border-amber-200 bg-amber-50 py-2.5 text-xs font-semibold text-amber-700 hover:bg-amber-100 disabled:opacity-35 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200"
+            >
+              <Unplug className="h-4 w-4" />
+              {busyAction === '断连分身' ? '断连中...' : '断连分身'}
+            </button>
 
-          <button
-            disabled={!!busyAction || twin?.state === 'closed'}
-            onClick={() => {
-              if (!window.confirm('彻底结束分身会注销子会话并关闭其中所有游戏，确定继续吗？')) return
-              runAction('结束分身', () => api.stopTwin())
-            }}
-            className="flex items-center justify-center gap-1.5 rounded-2xl border border-rose-200 bg-rose-50 py-2.5 text-xs font-semibold text-rose-600 hover:bg-rose-100 disabled:opacity-35 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-200"
-          >
-            <PowerOff className="h-4 w-4" />
-            {busyAction === '结束分身' ? '结束中...' : '结束分身'}
-          </button>
-        </div>
+            <button
+              disabled={!!busyAction || twin?.state === 'closed'}
+              onClick={() => {
+                if (!window.confirm('彻底结束分身会注销子会话并关闭其中所有游戏，确定继续吗？')) return
+                runAction('结束分身', () => api.stopTwin())
+              }}
+              className="flex items-center justify-center gap-1.5 rounded-2xl border border-rose-200 bg-rose-50 py-2.5 text-xs font-semibold text-rose-600 hover:bg-rose-100 disabled:opacity-35 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-200"
+            >
+              <PowerOff className="h-4 w-4" />
+              {busyAction === '结束分身' ? '结束中...' : '结束分身'}
+            </button>
+          </div>
+        )}
 
         {twin?.running_games && twin.running_games.length > 0 && (
           <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
@@ -324,7 +333,7 @@ export const TwinPage: React.FC<Props> = ({ twin, onRefreshTwin, onToast }) => {
               </span>
             ))}
             <button
-              onClick={() => runAction('激活游戏焦点', () => api.focusTwinGame())}
+              onClick={() => runAction('激活游戏焦点', () => api.focusTwinGame(target))}
               className="ml-auto flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
               <Crosshair className="h-3.5 w-3.5" />
@@ -393,6 +402,24 @@ export const TwinPage: React.FC<Props> = ({ twin, onRefreshTwin, onToast }) => {
           )}
 
           <select
+            aria-label="预览画面"
+            value={target}
+            onChange={(event) => {
+              inputWsRef.current?.close()
+              inputWsRef.current = null
+              trackpadRef.current = null
+              setControlEnabled(false)
+              setShowKeyboard(false)
+              setStreamConnected(false)
+              setTarget(event.target.value as SessionTarget)
+            }}
+            className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+          >
+            <option value="twin">分身画面</option>
+            <option value="desktop">主桌面画面</option>
+          </select>
+
+          <select
             value={quality}
             onChange={(e) => setQuality(e.target.value as any)}
             className={`rounded-xl border px-2.5 py-1.5 text-xs font-medium ${
@@ -422,7 +449,7 @@ export const TwinPage: React.FC<Props> = ({ twin, onRefreshTwin, onToast }) => {
           </button>
 
           <a
-            href="/api/v1/twin/screenshot?width=1920&quality=90"
+            href={`/api/v1/twin/screenshot?width=1920&quality=90&target=${target}`}
             target="_blank"
             rel="noreferrer"
             className={`rounded-xl border p-1.5 ${
@@ -474,6 +501,7 @@ export const TwinPage: React.FC<Props> = ({ twin, onRefreshTwin, onToast }) => {
           {isActive && previewOn ? (
             <>
               <canvas
+                key={target}
                 ref={canvasRef}
                 onPointerDown={handleCanvasPointerDown}
                 onPointerMove={handleCanvasPointerMove}
@@ -502,7 +530,11 @@ export const TwinPage: React.FC<Props> = ({ twin, onRefreshTwin, onToast }) => {
             </>
           ) : (
             <div className="p-6 text-center text-sm text-slate-400">
-              {!isActive ? '分身未连接，点击上方「开启分身」或「重连分身」即可预览' : '画面已暂停'}
+              {isActive
+                ? '画面已暂停'
+                : target === 'twin'
+                  ? '开启或重连分身后即可预览'
+                  : '登录 Windows 主桌面后即可预览'}
             </div>
           )}
         </div>

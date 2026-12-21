@@ -48,9 +48,9 @@ def game_windows(pid):
 
 class ApExecutor:
     def __init__(self, game_exe, directory=None, close_existing=False):
-        from nte_session import require_child_session
+        from nte_session import require_run_session
 
-        self.session = require_child_session()
+        self.session = require_run_session()
         self.game_exe = game_exe.resolve()
         if self.game_exe.name.casefold() not in GAME_IMAGES or not self.game_exe.is_file():
             raise RuntimeError(f"找不到受支持的蓝色星原客户端：{self.game_exe}")
@@ -89,9 +89,9 @@ class ApExecutor:
 
     def run(self, task_id):
         import psutil
-        from nte_session import require_child_session
+        from nte_session import require_run_session
 
-        if require_child_session() != self.session:
+        if require_run_session() != self.session:
             raise RuntimeError("分身会话已变化。")
         if task_id == "ap.close":
             return self.close_game()

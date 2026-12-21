@@ -1,7 +1,7 @@
 import React from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { Copy, GripVertical, Plus, SlidersHorizontal, Trash2 } from 'lucide-react'
+import { Copy, GripVertical, Play, Plus, SlidersHorizontal, Trash2 } from 'lucide-react'
 import type { FlowStep, NodeTemplate } from '../types'
 
 export function summarizeStepOverrides(step: FlowStep, template: NodeTemplate | null): string[] {
@@ -72,8 +72,10 @@ interface CardContentProps {
   template: NodeTemplate | null
   selected: boolean
   isOverlay?: boolean
+  disableRun?: boolean
   dragHandleProps?: Record<string, any>
   onSelect?: () => void
+  onRunSingle?: () => void
   onToggleEnabled?: () => void
   onDuplicate?: () => void
   onRemove?: () => void
@@ -86,8 +88,10 @@ export const FlowNodeCardView: React.FC<CardContentProps> = ({
   template,
   selected,
   isOverlay = false,
+  disableRun = false,
   dragHandleProps,
   onSelect,
+  onRunSingle,
   onToggleEnabled,
   onDuplicate,
   onRemove,
@@ -202,6 +206,18 @@ export const FlowNodeCardView: React.FC<CardContentProps> = ({
               />
             </button>
             <div className="flex items-center gap-1">
+              {onRunSingle && (
+                <button
+                  type="button"
+                  disabled={disableRun}
+                  onClick={onRunSingle}
+                  className="rounded-lg bg-emerald-50 p-1.5 text-emerald-600 transition-colors hover:bg-emerald-600 hover:text-white disabled:opacity-40 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500 dark:hover:text-white"
+                  title="试跑这一步"
+                  aria-label="试跑这一步"
+                >
+                  <Play className="h-3.5 w-3.5 fill-current" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onSelect}
@@ -240,8 +256,10 @@ interface SortableProps {
   phase: 'steps' | 'finally'
   template: NodeTemplate | null
   selected: boolean
+  disableRun?: boolean
   isAnyDragging: boolean
   onSelect: () => void
+  onRunSingle: () => void
   onToggleEnabled: () => void
   onDuplicate: () => void
   onRemove: () => void

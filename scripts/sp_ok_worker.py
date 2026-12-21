@@ -1005,9 +1005,9 @@ def main() -> int:
     if str(working_dir) not in sys.path:
         sys.path.insert(0, str(working_dir))
 
-    from nte_session import require_child_session
+    from nte_session import require_run_session
 
-    require_child_session()
+    require_run_session()
 
     # Python 3.12 + six 1.17: some import-inspection paths (e.g. Qt/shiboken
     # import hooks) walk sys.meta_path and ask six's importer for its _path.

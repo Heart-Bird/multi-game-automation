@@ -5,7 +5,8 @@ import { DashboardPage } from './pages/DashboardPage'
 import { FlowsPage } from './pages/FlowsPage'
 import { ToolsPage } from './pages/ToolsPage'
 import { TwinPage } from './pages/TwinPage'
-import type { CatalogResponse, FlowDoc, RunRecord, ToolJob, ToolUpdateInfo, TwinStatus } from './types'
+import { SESSION_LABELS } from './types'
+import type { CatalogResponse, FlowDoc, RunRecord, SessionTarget, ToolJob, ToolUpdateInfo, TwinStatus } from './types'
 
 type NavTab = 'dashboard' | 'flows' | 'twin' | 'tools'
 
@@ -29,9 +30,12 @@ export default function App() {
   const [catalog, setCatalog] = useState<CatalogResponse | null>(null)
   const [flows, setFlows] = useState<FlowDoc[]>([])
   const [runs, setRuns] = useState<RunRecord[]>([])
-  const [activeRunId, setActiveRunId] = useState<string | null>(null)
-  const [liveLogs, setLiveLogs] = useState<string[]>([])
+  const [runTarget, setRunTarget] = useState<SessionTarget>('twin')
+  const [activeRunIds, setActiveRunIds] = useState<Record<SessionTarget, string | null>>({ twin: null, desktop: null })
+  const [logsByRun, setLogsByRun] = useState<Record<string, string[]>>({})
+  const activeRunId = activeRunIds[runTarget]
   const [twin, setTwin] = useState<TwinStatus | null>(null)
+  const [desktop, setDesktop] = useState<TwinStatus | null>(null)
   const [tools, setTools] = useState<ToolUpdateInfo[]>([])
   const [toolProgress, setToolProgress] = useState<Record<string, ToolJob>>({})
 
@@ -57,7 +61,7 @@ export default function App() {
     try {
       const res = await api.listRuns(40)
       setRuns(res.runs)
-      setActiveRunId(res.active_run_id)
+      setActiveRunIds(res.active_run_ids ?? { twin: res.active_run_id, desktop: null })
     } catch {}
   }, [])
 
@@ -89,7 +93,9 @@ export default function App() {
 
   const refreshTwin = useCallback(async () => {
     try {
-      setTwin(await api.getTwinStatus())
+      const [child, main] = await Promise.all([api.getTwinStatus(), api.getTwinStatus('desktop')])
+      setTwin(child)
+      setDesktop(main)
     } catch {}
   }, [])
 
@@ -135,10 +141,21 @@ export default function App() {
               }
               return [rec, ...prev]
             })
-            if (rec.status === 'running') setActiveRunId(rec.id)
-            else setActiveRunId((cur) => (cur === rec.id ? null : cur))
-          } else if (msg.type === 'run.log' && msg.data?.line) {
-            setLiveLogs((prev) => [...prev.slice(-80), msg.data.line])
+            const target = rec.target ?? 'twin'
+            setActiveRunIds((prev) => {
+              if (rec.status === 'running') return { ...prev, [target]: rec.id }
+              return prev[target] === rec.id ? { ...prev, [target]: null } : prev
+            })
+            if (rec.status !== 'running') {
+              setLogsByRun((prev) => {
+                const next = { ...prev }
+                delete next[rec.id]
+                return next
+              })
+            }
+          } else if (msg.type === 'run.log' && msg.data?.line && msg.data.run_id) {
+            const { run_id, line } = msg.data
+            setLogsByRun((prev) => ({ ...prev, [run_id]: [...(prev[run_id] ?? []).slice(-80), line] }))
           } else if (msg.type === 'twin.status' && msg.data) {
             setTwin(msg.data)
           } else if (msg.type === 'tool.progress' && msg.data) {
@@ -263,16 +280,31 @@ export default function App() {
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
-            {activeRunId && (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {(tab === 'flows' || tab === 'dashboard') && (
+              <label className="flex items-center gap-1.5 text-xs font-semibold">
+                <span className="hidden lg:inline">运行位置</span>
+                <select
+                  aria-label="运行位置"
+                  value={runTarget}
+                  onChange={(event) => setRunTarget(event.target.value as SessionTarget)}
+                  className="rounded-xl border border-slate-200 bg-white px-2 py-1.5 dark:border-slate-700 dark:bg-slate-800"
+                >
+                  <option value="twin">运行于分身</option>
+                  <option value="desktop">运行于主桌面</option>
+                </select>
+              </label>
+            )}
+            {(['twin', 'desktop'] as const).map((target) => activeRunIds[target] && (
               <button
-                onClick={() => api.stopRun().then((r) => showToast(r.message))}
+                key={target}
+                onClick={() => api.stopRun(target).then((r) => showToast(r.message, !r.ok)).catch((err) => showToast(err.message, true))}
                 className="flex items-center gap-1.5 rounded-xl bg-rose-500 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-rose-600"
               >
                 <Square className="h-3 w-3 fill-current" />
-                停止任务
+                停止{SESSION_LABELS[target]}任务
               </button>
-            )}
+            ))}
             <button
               onClick={() => setDark((v) => !v)}
               title={dark ? '切换明亮浅色主题' : '切换柔和深色主题'}
@@ -305,7 +337,8 @@ export default function App() {
               flows={flows}
               runs={runs}
               activeRunId={activeRunId}
-              liveLogs={liveLogs}
+              runTarget={runTarget}
+              liveLogs={activeRunId ? logsByRun[activeRunId] ?? [] : []}
               twin={twin}
               onRefresh={refreshRuns}
               onGoFlows={(fid) => {
@@ -321,11 +354,11 @@ export default function App() {
               flows={flows}
               initialFlowId={focusFlowId}
               catalog={catalog}
+              runTarget={runTarget}
               activeRunId={activeRunId}
               onFlowsChanged={refreshFlows}
               onReorderFlows={handleReorderFlows}
               onRunStarted={() => {
-                setLiveLogs([])
                 refreshRuns()
                 navigate('dashboard')
               }}
@@ -334,7 +367,7 @@ export default function App() {
           )}
           {twinPageOpened && (
             <div hidden={tab !== 'twin'}>
-              <TwinPage twin={twin} onRefreshTwin={refreshTwin} onToast={showToast} />
+              <TwinPage twin={twin} desktop={desktop} onRefreshTwin={refreshTwin} onToast={showToast} />
             </div>
           )}
           {tab === 'tools' && (

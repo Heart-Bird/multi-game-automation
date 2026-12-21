@@ -16,9 +16,9 @@ def ap_onetime_tasks(config):
 
 
 def main():
-    from nte_session import process_session_id, require_child_session
+    from nte_session import process_session_id, require_run_session
 
-    session = require_child_session()
+    session = require_run_session()
     args = list(sys.argv[1:])
 
     loop_mill = None

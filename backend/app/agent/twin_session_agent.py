@@ -1,11 +1,8 @@
-"""Child-session resident agent: screen capture streaming, Win32 input injection, and in-session Flow execution.
-
-Runs strictly INSIDE the Windows Child Session (Session N), listening on 127.0.0.1:18766.
-Main backend proxies preview frames, input events, and Flow jobs to this agent.
-"""
+"""Screen streaming, input and Flow execution inside one Windows session."""
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import ctypes
 import hashlib
@@ -24,7 +21,18 @@ from typing import Any
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 SCRIPTS_DIR = PROJECT_ROOT / "scripts"
 BACKEND_DIR = PROJECT_ROOT / "backend"
-AGENT_LOG = PROJECT_ROOT / ".tools" / "platform" / "twin" / "agent.log"
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from app.core.paths import SESSION_AGENT_PORTS  # noqa: E402
+
+TARGET = "twin"
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--target", choices=SESSION_AGENT_PORTS, default=TARGET)
+    TARGET = parser.parse_args().target
+
+AGENT_LOG = PROJECT_ROOT / ".tools" / "platform" / TARGET / "agent.log"
 AGENT_LOG.parent.mkdir(parents=True, exist_ok=True)
 
 # Under pythonw.exe stdout/stderr are None; redirect to log file so uvicorn never crashes on isatty()
@@ -59,7 +67,7 @@ except Exception:
     except Exception:
         pass
 
-AGENT_PORT = int(os.environ.get("MGA_AGENT_PORT", "18766"))
+AGENT_PORT = SESSION_AGENT_PORTS[TARGET]
 MY_SESSION_ID = process_session_id(os.getpid())
 
 QUALITY_PROFILES: dict[str, tuple[int, float, int]] = {
@@ -452,9 +460,13 @@ def post_focus_game():
 
 @app.post("/flow/start")
 def start_flow(payload: dict[str, Any]):
+    if payload.get("session_id", MY_SESSION_ID) != MY_SESSION_ID:
+        raise HTTPException(status_code=409, detail="任务目标会话已变化。")
+    if TARGET == "desktop" and MY_SESSION_ID != ctypes.windll.kernel32.WTSGetActiveConsoleSessionId():
+        raise HTTPException(status_code=409, detail="当前代理已离开主桌面会话。")
     with flow_lock:
         if flow_holder["proc"] is not None and flow_holder["proc"].poll() is None:
-            raise HTTPException(status_code=409, detail="分身内已有 Flow 正在运行。")
+            raise HTTPException(status_code=409, detail="当前会话已有流程正在运行。")
         run_id = str(payload["run_id"])
         plan_file = str(payload["plan_file"])
         run_dir = Path(payload["run_dir"])
@@ -463,6 +475,9 @@ def start_flow(payload: dict[str, Any]):
         worker_script = BACKEND_DIR / "app" / "services" / "flow_runner_worker.py"
         env = os.environ.copy()
         env["PYTHONIOENCODING"] = "utf-8"
+        env.pop("MGA_DESKTOP_RUN_SESSION_ID", None)
+        if TARGET == "desktop":
+            env["MGA_DESKTOP_RUN_SESSION_ID"] = str(MY_SESSION_ID)
         py_exe = str(Path(sys.executable).with_name("python.exe"))
         proc = subprocess.Popen(
             [py_exe, "-B", str(worker_script), plan_file],

@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from app.core.events import event_bus
-from app.core.paths import AGENT_PORT, FLOW_RUNS_DIR, FRONTEND_DIST_DIR, SERVER_PORT, ensure_dirs
+from app.core.paths import FLOW_RUNS_DIR, FRONTEND_DIST_DIR, SERVER_PORT, SessionTarget, ensure_dirs
 from app.core.storage import storage
 from app.core.web_auth import WebAuthMiddleware
 from app.services.catalog_service import catalog_service
@@ -31,6 +31,7 @@ from app.services.twin_controller import twin_controller
 async def lifespan(_app: FastAPI):
     ensure_dirs()
     event_bus.bind_loop(asyncio.get_running_loop())
+    await asyncio.to_thread(run_service.recover_runs)
     scheduler_service.start()
     yield
     scheduler_service.stop()
@@ -48,7 +49,9 @@ def api_health():
         "ok": True,
         "port": SERVER_PORT,
         "active_run_id": run_service.active_run_id,
+        "active_run_ids": run_service.active_run_ids,
         "twin": twin_controller.get_status(),
+        "desktop": twin_controller.get_status("desktop"),
     }
 
 
@@ -146,7 +149,11 @@ def api_delete_flow(flow_id: str):
 # -------------------- Runs & Logs --------------------
 @app.get("/api/v1/runs")
 def api_list_runs(limit: int = Query(40, ge=1, le=200)):
-    return {"active_run_id": run_service.active_run_id, "runs": run_service.list_runs(limit=limit)}
+    return {
+        "active_run_id": run_service.active_run_id,
+        "active_run_ids": run_service.active_run_ids,
+        "runs": run_service.list_runs(limit=limit),
+    }
 
 
 @app.post("/api/v1/runs")
@@ -158,6 +165,7 @@ def api_start_run(payload: dict[str, Any]):
             single_step=payload.get("single_step"),
             trigger=payload.get("trigger", "manual"),
             after_action=payload.get("after_action", "keep"),
+            target=payload.get("target", "twin"),
         )
     except (ValueError, FileNotFoundError) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -166,8 +174,8 @@ def api_start_run(payload: dict[str, Any]):
 
 
 @app.post("/api/v1/runs/stop")
-def api_stop_active_run():
-    return run_service.stop_active_run()
+def api_stop_active_run(target: SessionTarget = "twin"):
+    return run_service.stop_active_run(target)
 
 
 @app.get("/api/v1/runs/{run_id}")
@@ -198,8 +206,8 @@ def api_get_run_screenshot(run_id: str, subpath: str):
 
 # -------------------- Desktop Twin --------------------
 @app.get("/api/v1/twin/status")
-def api_twin_status():
-    return twin_controller.get_status()
+def api_twin_status(target: SessionTarget = "twin"):
+    return twin_controller.get_status(target)
 
 
 @app.post("/api/v1/twin/start")
@@ -235,31 +243,40 @@ async def api_twin_stop():
 
 
 @app.post("/api/v1/twin/focus-game")
-async def api_twin_focus_game():
+async def api_twin_focus_game(target: SessionTarget = "twin"):
     try:
-        return await asyncio.to_thread(twin_controller.focus_game)
+        return await asyncio.to_thread(twin_controller.focus_game, target)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+async def _session_agent(target: SessionTarget) -> str:
+    try:
+        await asyncio.to_thread(twin_controller.prepare_agent, target)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return twin_controller.agent_address(target)
+
+
 @app.get("/api/v1/twin/screenshot")
-async def api_twin_screenshot(width: int = Query(1280, ge=320, le=1920), quality: int = Query(75, ge=20, le=95)):
-    st = twin_controller.get_status()
-    if st["state"] != "active" or st["session_id"] is None:
-        raise HTTPException(status_code=503, detail="桌面分身未处于连接状态。")
-    if not st["agent_online"]:
-        await asyncio.to_thread(twin_controller.ensure_agent, st["session_id"])
+async def api_twin_screenshot(
+    width: int = Query(1280, ge=320, le=1920),
+    quality: int = Query(75, ge=20, le=95),
+    target: SessionTarget = "twin",
+):
+    agent = await _session_agent(target)
     async with httpx.AsyncClient(timeout=10.0, trust_env=False) as client:
-        r = await client.get(f"http://127.0.0.1:{AGENT_PORT}/screenshot", params={"width": width, "quality": quality})
+        r = await client.get(f"{agent}/screenshot", params={"width": width, "quality": quality})
         if r.status_code != 200:
-            raise HTTPException(status_code=502, detail="分身截图失败")
+            raise HTTPException(status_code=502, detail="会话截图失败")
         return Response(content=r.content, media_type="image/jpeg")
 
 
 @app.post("/api/v1/twin/input")
-async def api_twin_input(ev: dict[str, Any]):
+async def api_twin_input(ev: dict[str, Any], target: SessionTarget = "twin"):
+    agent = await _session_agent(target)
     async with httpx.AsyncClient(timeout=5.0, trust_env=False) as client:
-        r = await client.post(f"http://127.0.0.1:{AGENT_PORT}/input", json=ev)
+        r = await client.post(f"{agent}/input", json=ev)
         if r.status_code != 200:
             raise HTTPException(status_code=502, detail="输入注入失败")
         return r.json()
@@ -345,21 +362,11 @@ async def ws_events(ws: WebSocket):
 
 
 @app.websocket("/ws/twin/stream")
-async def ws_twin_stream(ws: WebSocket, quality: str = "balanced"):
+async def ws_twin_stream(ws: WebSocket, quality: str = "balanced", target: SessionTarget = "twin"):
     await ws.accept()
-    st = twin_controller.get_status()
-    if st["state"] != "active" or st["session_id"] is None:
-        await ws.close(code=1013, reason="Twin session not active")
-        return
-    if not st["agent_online"]:
-        try:
-            await asyncio.to_thread(twin_controller.ensure_agent, st["session_id"])
-        except Exception as exc:
-            await ws.close(code=1011, reason=str(exc)[:100])
-            return
-
-    agent_url = f"ws://127.0.0.1:{AGENT_PORT}/ws/stream?quality={quality}"
     try:
+        agent_url = (await _session_agent(target)).replace("http://", "ws://", 1)
+        agent_url = f"{agent_url}/ws/stream?quality={quality}"
         async with websockets.connect(agent_url, max_size=8 * 1024 * 1024, proxy=None) as upstream:
             async def client_to_agent():
                 try:
@@ -395,11 +402,11 @@ async def ws_twin_stream(ws: WebSocket, quality: str = "balanced"):
 
 
 @app.websocket("/ws/twin/input")
-async def ws_twin_input(ws: WebSocket):
+async def ws_twin_input(ws: WebSocket, target: SessionTarget = "twin"):
     await ws.accept()
-    agent_url = f"ws://127.0.0.1:{AGENT_PORT}/ws/input"
     try:
-        async with websockets.connect(agent_url, proxy=None) as upstream:
+        agent_url = (await _session_agent(target)).replace("http://", "ws://", 1)
+        async with websockets.connect(f"{agent_url}/ws/input", proxy=None) as upstream:
             while True:
                 msg = await ws.receive_text()
                 await upstream.send(msg)

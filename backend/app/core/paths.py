@@ -1,6 +1,7 @@
 """Centralized filesystem paths for the Multi-Game Automation platform."""
 
 from pathlib import Path
+from typing import Literal
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 BACKEND_DIR = PROJECT_ROOT / "backend"
@@ -54,6 +55,9 @@ TWIN_STATE_DIR = PLATFORM_DIR / "twin"
 
 SERVER_PORT = 18765
 AGENT_PORT = 18766
+SessionTarget = Literal["twin", "desktop"]
+SESSION_AGENT_PORTS: dict[SessionTarget, int] = {"twin": AGENT_PORT, "desktop": 18767}
+SESSION_LABELS: dict[SessionTarget, str] = {"twin": "分身", "desktop": "主桌面"}
 
 
 def ensure_dirs() -> None:

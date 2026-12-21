@@ -19,6 +19,7 @@ import { arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSo
 import {
   Copy,
   Flag,
+  ListChecks,
   Play,
   Plus,
   Rocket,
@@ -28,12 +29,16 @@ import {
   Trash2,
 } from 'lucide-react'
 import { api } from '../api'
+import { SESSION_LABELS } from '../types'
+import type { SessionTarget } from '../types'
 import { FlowSelector } from '../components/FlowSelector'
 import { NodeConfigPanel } from '../components/NodeConfigPanel'
 import { NodeLibraryContent } from '../components/NodeLibraryContent'
 import { NodeLibraryModal } from '../components/NodeLibraryModal'
 import { FlowNodeCardView, SortableFlowNode } from '../components/SortableFlowNode'
 import type { CatalogResponse, FlowDoc, FlowStep, NodeTemplate } from '../types'
+
+type MobileStudioTab = 'canvas' | 'library'
 
 const nodeDropAnimation: DropAnimation = {
   duration: 180,
@@ -50,6 +55,7 @@ interface Props {
   initialFlowId: string | null
   catalog: CatalogResponse | null
   activeRunId: string | null
+  runTarget: SessionTarget
   onFlowsChanged: () => Promise<void>
   onReorderFlows: (ids: string[]) => void
   onRunStarted: () => void
@@ -74,11 +80,27 @@ const DroppableZone: React.FC<{ id: string; children: React.ReactNode; className
   )
 }
 
+function buildStepFromTemplate(node: NodeTemplate, phase: 'steps' | 'finally' = 'steps'): FlowStep {
+  return {
+    id: `n_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+    tool: node.tool_id,
+    task: node.task_key,
+    title: node.title,
+    enabled: true,
+    on_error:
+      phase === 'steps' && node.category === 'lifecycle' && node.task_key.endsWith('.start') ? 'stop' : 'continue',
+    retry: 0,
+    timeout_sec: node.default_timeout_sec,
+    config_overrides: {},
+  }
+}
+
 export const FlowsPage: React.FC<Props> = ({
   flows,
   initialFlowId,
   catalog,
   activeRunId,
+  runTarget,
   onFlowsChanged,
   onReorderFlows,
   onRunStarted,
@@ -88,10 +110,13 @@ export const FlowsPage: React.FC<Props> = ({
   const [editedFlow, setEditedFlow] = useState<FlowDoc | null>(null)
   const [saving, setSaving] = useState(false)
 
-  // Modal state for mobile or inline "+" insertion at exact index
+  // Modal state for inline "+" insertion between two steps
   const [insertTarget, setInsertTarget] = useState<{ phase: 'steps' | 'finally'; index: number | null } | null>(null)
   const [selectedStepId, setSelectedStepId] = useState<string | null>(null)
-  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
+  // Standalone preview step opened from task library (configure & run without mutating current flow)
+  const [standaloneStep, setStandaloneStep] = useState<FlowStep | null>(null)
+  const [configModalOpen, setConfigModalOpen] = useState(false)
+  const [mobileTab, setMobileTab] = useState<MobileStudioTab>('canvas')
   const [activeDragId, setActiveDragId] = useState<string | null>(null)
 
   const sensors = useSensors(
@@ -113,7 +138,6 @@ export const FlowsPage: React.FC<Props> = ({
     if (initialFlowId && flows.some((f) => f.id === initialFlowId)) {
       setSelectedId(initialFlowId)
       setEditedFlow(null)
-      setMobileDrawerOpen(false)
     }
   }, [initialFlowId, flows])
 
@@ -123,34 +147,23 @@ export const FlowsPage: React.FC<Props> = ({
   const dirty = editedFlow !== null
   const canSave = !!draft?.name.trim() && (draft.steps.length > 0 || draft.finally.length > 0)
 
-  // Keep desktop inspector populated when switching flows
-  useEffect(() => {
-    if (!draft) {
-      setSelectedStepId(null)
-      return
-    }
-    const exists =
-      selectedStepId &&
-      (draft.steps.some((s) => s.id === selectedStepId) || draft.finally.some((s) => s.id === selectedStepId))
-    if (!exists) {
-      setSelectedStepId(draft.steps[0]?.id || draft.finally[0]?.id || null)
-    }
-  }, [draft?.id])
-
   const selectFlow = (id: string | null) => {
     setSelectedId(id)
     setEditedFlow(null)
     setInsertTarget(null)
-    setMobileDrawerOpen(false)
-    const target = flows.find((f) => f.id === id) ?? flows[0] ?? null
-    setSelectedStepId(target?.steps[0]?.id || target?.finally[0]?.id || null)
+    setStandaloneStep(null)
+    setSelectedStepId(null)
+    setConfigModalOpen(false)
+    setMobileTab('canvas')
   }
 
   const handleCreateBlank = () => {
     setEditedFlow({ id: '', name: '', description: '', steps: [], finally: [] })
     setInsertTarget(null)
     setSelectedStepId(null)
-    setMobileDrawerOpen(false)
+    setStandaloneStep(null)
+    setConfigModalOpen(false)
+    setMobileTab('canvas')
   }
 
   const patchDraft = (updater: (prev: FlowDoc) => FlowDoc) => {
@@ -219,29 +232,31 @@ export const FlowsPage: React.FC<Props> = ({
     })
   }
 
-  const insertNodeAt = (node: NodeTemplate, phase: 'steps' | 'finally', atIndex: number | null) => {
-    if (!draft) return
-    const newStep: FlowStep = {
-      id: `n_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
-      tool: node.tool_id,
-      task: node.task_key,
-      title: node.title,
-      enabled: true,
-      on_error:
-        phase === 'steps' && node.category === 'lifecycle' && node.task_key.endsWith('.start') ? 'stop' : 'continue',
-      retry: 0,
-      timeout_sec: node.default_timeout_sec,
-      config_overrides: {},
+  const insertStepAt = (step: FlowStep, phase: 'steps' | 'finally', atIndex: number | null) => {
+    if (!draft) {
+      onToast('请先选择或新建一个流程', true)
+      return
     }
     patchDraft((prev) => {
       const arr = [...prev[phase]]
-      if (atIndex === null || atIndex >= arr.length) arr.push(newStep)
-      else arr.splice(Math.max(0, atIndex), 0, newStep)
+      if (atIndex === null || atIndex >= arr.length) arr.push(step)
+      else arr.splice(Math.max(0, atIndex), 0, step)
       return { ...prev, [phase]: arr }
     })
-    setSelectedStepId(newStep.id)
+    setStandaloneStep(null)
+    setSelectedStepId(step.id)
     setInsertTarget(null)
-    onToast(`已添加「${node.title}」`)
+    onToast(`已添加「${step.title || step.task}」`)
+  }
+
+  const insertNodeAt = (node: NodeTemplate, phase: 'steps' | 'finally', atIndex: number | null) => {
+    insertStepAt(buildStepFromTemplate(node, phase), phase, atIndex)
+  }
+
+  const handleInspectTemplate = (node: NodeTemplate) => {
+    setSelectedStepId(null)
+    setStandaloneStep(buildStepFromTemplate(node, 'steps'))
+    setConfigModalOpen(true)
   }
 
   const handleSave = async () => {
@@ -333,7 +348,7 @@ export const FlowsPage: React.FC<Props> = ({
     if (!draft?.id) return
     if (editedFlow && !(await handleSave())) return
     try {
-      await api.startRun({ flow_id: draft.id })
+      await api.startRun({ flow_id: draft.id, target: runTarget })
       onToast(`已启动「${draft.name}」`)
       onRunStarted()
     } catch (err: any) {
@@ -342,14 +357,22 @@ export const FlowsPage: React.FC<Props> = ({
   }
 
   const handleRunSingle = async (step: FlowStep) => {
+    if (activeRunId) {
+      onToast('当前已有任务正在运行，请先停止后再试跑', true)
+      return
+    }
     try {
-      await api.startRun({ single_step: step })
-      setMobileDrawerOpen(false)
-      onToast(`开始单节点试跑：${step.title || step.task}`)
+      await api.startRun({ single_step: step, target: runTarget })
+      setConfigModalOpen(false)
+      onToast(`开始试跑：${step.title || step.task}`)
       onRunStarted()
     } catch (err: any) {
       onToast(err.message || '启动失败', true)
     }
+  }
+
+  const handleQuickRunTemplate = (node: NodeTemplate) => {
+    handleRunSingle(buildStepFromTemplate(node, 'steps'))
   }
 
   // Locate currently selected step across both phases
@@ -362,11 +385,14 @@ export const FlowsPage: React.FC<Props> = ({
     return null
   }, [draft, selectedStepId])
 
-  const selectedTemplate = selectedLocator
-    ? nodeMap.get(`${selectedLocator.step.tool}:${selectedLocator.step.task}`) ||
-      nodeMap.get(selectedLocator.step.task) ||
+  const activeConfigStep = standaloneStep || selectedLocator?.step || null
+  const activeConfigPhase = standaloneStep ? 'steps' : selectedLocator?.phase || 'steps'
+  const activeConfigTemplate = activeConfigStep
+    ? nodeMap.get(`${activeConfigStep.tool}:${activeConfigStep.task}`) ||
+      nodeMap.get(activeConfigStep.task) ||
       null
     : null
+  const selectedLibraryNodeId = standaloneStep ? `${standaloneStep.tool}:${standaloneStep.task}` : null
 
   const activeDragLocator = useMemo(() => {
     if (!draft || !activeDragId) return null
@@ -376,6 +402,48 @@ export const FlowsPage: React.FC<Props> = ({
     if (fi >= 0) return { phase: 'finally' as const, index: fi, step: draft.finally[fi] }
     return null
   }, [draft, activeDragId])
+
+  const renderConfigModal = () => {
+    if (!configModalOpen || !activeConfigStep) return null
+    return (
+      <NodeConfigPanel
+        mode="drawer"
+        step={activeConfigStep}
+        phase={activeConfigPhase}
+        template={activeConfigTemplate}
+        isStandalone={standaloneStep !== null}
+        disableRun={!!activeRunId}
+        onClose={() => setConfigModalOpen(false)}
+        onUpdate={(nextStep) => {
+          if (standaloneStep) {
+            setStandaloneStep(nextStep)
+            return
+          }
+          if (!selectedLocator) return
+          patchDraft((prev) => {
+            const arr = [...prev[selectedLocator.phase]]
+            arr[selectedLocator.index] = nextStep
+            return { ...prev, [selectedLocator.phase]: arr }
+          })
+        }}
+        onRunSingle={handleRunSingle}
+        onAddToFlow={
+          standaloneStep && draft
+            ? (stepToAdd) => {
+                const copy: FlowStep = {
+                  ...JSON.parse(JSON.stringify(stepToAdd)),
+                  id: `n_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+                }
+                insertStepAt(copy, 'steps', null)
+                setConfigModalOpen(false)
+                setMobileTab('canvas')
+              }
+            : undefined
+        }
+        onToast={onToast}
+      />
+    )
+  }
 
   const renderPhasePipeline = (phase: 'steps' | 'finally') => {
     if (!draft) return null
@@ -425,7 +493,7 @@ export const FlowsPage: React.FC<Props> = ({
               className="flex w-full flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-slate-200 py-8 text-xs text-slate-400 transition-colors hover:border-indigo-300 hover:bg-indigo-50/40 hover:text-indigo-600 dark:border-slate-700 dark:hover:border-indigo-500/50"
             >
               <Plus className="h-5 w-5" />
-              <span>拖拽节点到此处，或点击添加节点</span>
+              <span>拖拽步骤到此处，或点击添加</span>
             </button>
           ) : (
             <div className="mx-auto max-w-2xl">
@@ -438,12 +506,15 @@ export const FlowsPage: React.FC<Props> = ({
                     index={idx}
                     phase={phase}
                     template={tpl}
-                    selected={selectedStepId === step.id}
+                    selected={!standaloneStep && selectedStepId === step.id}
+                    disableRun={!!activeRunId}
                     isAnyDragging={activeDragId !== null}
                     onSelect={() => {
+                      setStandaloneStep(null)
                       setSelectedStepId(step.id)
-                      setMobileDrawerOpen(true)
+                      setConfigModalOpen(true)
                     }}
+                    onRunSingle={() => handleRunSingle(step)}
                     onToggleEnabled={() =>
                       patchDraft((prev) => {
                         const arr = [...prev[phase]]
@@ -461,6 +532,7 @@ export const FlowsPage: React.FC<Props> = ({
                         arr.splice(idx + 1, 0, cloned)
                         return { ...prev, [phase]: arr }
                       })
+                      setStandaloneStep(null)
                       setSelectedStepId(cloned.id)
                       onToast('已复制步骤')
                     }}
@@ -499,159 +571,185 @@ export const FlowsPage: React.FC<Props> = ({
         onCreateTemplate={handleCreateDualTemplate}
       />
 
-      {draft ? (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[270px_minmax(0,1fr)_340px]">
-          {/* Desktop Left Column: Always-on Node Palette */}
-          <aside className="hidden h-[calc(100vh-11rem)] flex-col overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-card dark:border-slate-800 dark:bg-slate-900/90 xl:flex">
-            <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-3 dark:border-slate-800">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-white">
-                <Sparkles className="h-4 w-4 text-indigo-500" />
-                添加步骤
-              </div>
-            </div>
-            <div className="min-h-0 flex-1">
-              <NodeLibraryContent
-                catalog={catalog}
-                compact
-                onPick={(node) => insertNodeAt(node, 'steps', null)}
-              />
-            </div>
-          </aside>
+      {/* Mobile / Tablet 2-way Segmented Switcher */}
+      <div className="sticky top-[57px] z-20 rounded-2xl border border-slate-200/80 bg-white/90 p-1 shadow-sm backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90 xl:hidden">
+        <div className="grid grid-cols-2 gap-1">
+          <button
+            type="button"
+            onClick={() => setMobileTab('canvas')}
+            className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition-all ${
+              mobileTab === 'canvas'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+            }`}
+          >
+            <ListChecks className="h-3.5 w-3.5" />
+            流程步骤
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab('library')}
+            className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition-all ${
+              mobileTab === 'library'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            任务库 · 单跑
+          </button>
+        </div>
+      </div>
 
-          {/* Center Column: Dotted Interactive Flow Canvas */}
-          <div className="space-y-4">
-            {/* Flow Meta & Action Header */}
-            <div className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-card dark:border-slate-800 dark:bg-slate-900/90">
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                <input
-                  value={draft.name}
-                  onChange={(e) => patchDraft((p) => ({ ...p, name: e.target.value }))}
-                  aria-label="配置名称"
-                  placeholder="配置名称"
-                  className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm font-bold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                />
-                <input
-                  value={draft.description}
-                  onChange={(e) => patchDraft((p) => ({ ...p, description: e.target.value }))}
-                  placeholder="备注说明（可选）"
-                  className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm text-slate-600 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300"
-                />
-              </div>
+      {/* Responsive 2-column Workspace: Left Task Library + Right Flow Canvas (Config opens in Modal) */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[310px_minmax(0,1fr)]">
+        {/* Column 1: Task Library & Quick Single Run */}
+        <aside
+          className={`${
+            mobileTab === 'library' ? 'flex h-[calc(100dvh-15.5rem)] min-h-[420px]' : 'hidden'
+          } flex-col overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-card dark:border-slate-800 dark:bg-slate-900/90 xl:flex xl:h-[calc(100vh-11rem)]`}
+        >
+          <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-3 dark:border-slate-800">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-white">
+              <Sparkles className="h-4 w-4 text-indigo-500" />
+              任务库
+            </div>
+            <span className="text-[11px] text-slate-400">▶ 试跑 · + 添加</span>
+          </div>
+          <div className="min-h-0 flex-1">
+            <NodeLibraryContent
+              catalog={catalog}
+              compact
+              selectedNodeId={selectedLibraryNodeId}
+              disableRun={!!activeRunId}
+              onAdd={(node) => insertNodeAt(node, 'steps', null)}
+              onInspect={handleInspectTemplate}
+              onQuickRun={handleQuickRunTemplate}
+            />
+          </div>
+        </aside>
 
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={!dirty || !canSave}
-                  onClick={handleSave}
-                  className="relative flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:bg-indigo-500 disabled:opacity-40"
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  {saving ? '保存中...' : isNew ? '保存配置' : dirty ? '保存修改' : '已保存'}
-                  {dirty && !isNew && <span className="h-2 w-2 rounded-full bg-amber-300" />}
-                </button>
-                {isNew ? (
+        {/* Column 2: Dotted Interactive Flow Canvas */}
+        <div className={`${mobileTab === 'canvas' ? 'block' : 'hidden'} space-y-4 xl:block`}>
+          {draft ? (
+            <>
+              {/* Flow Meta & Action Header */}
+              <div className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-card dark:border-slate-800 dark:bg-slate-900/90">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <input
+                    value={draft.name}
+                    onChange={(e) => patchDraft((p) => ({ ...p, name: e.target.value }))}
+                    aria-label="配置名称"
+                    placeholder="流程名称"
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm font-bold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                  />
+                  <input
+                    value={draft.description}
+                    onChange={(e) => patchDraft((p) => ({ ...p, description: e.target.value }))}
+                    placeholder="备注说明（可选）"
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm text-slate-600 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300"
+                  />
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => selectFlow(selectedId)}
-                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                    disabled={!dirty || !canSave}
+                    onClick={handleSave}
+                    className="relative flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:bg-indigo-500 disabled:opacity-40"
                   >
-                    取消新建
+                    <Save className="h-3.5 w-3.5" />
+                    {saving ? '保存中...' : isNew ? '保存配置' : dirty ? '保存修改' : '已保存'}
+                    {dirty && !isNew && <span className="h-2 w-2 rounded-full bg-amber-300" />}
                   </button>
-                ) : (
-                  <>
+                  {isNew ? (
                     <button
                       type="button"
-                      disabled={!!activeRunId || !canSave}
-                      onClick={handleRunCurrent}
-                      className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:brightness-105 disabled:opacity-40"
+                      onClick={() => selectFlow(selectedId)}
+                      className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
                     >
-                      <Play className="h-3.5 w-3.5 fill-current" />
-                      立即运行
+                      取消新建
                     </button>
-                    <button
-                      type="button"
-                      onClick={handleDuplicateFlow}
-                      className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                    >
-                      <Copy className="h-3.5 w-3.5" />
-                      复制
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleDeleteFlow}
-                      className="ml-auto flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-600 hover:bg-rose-100 dark:border-rose-500/30 dark:bg-rose-950/30 dark:text-rose-300"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      删除
-                    </button>
-                  </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        disabled={!!activeRunId || !canSave}
+                        onClick={handleRunCurrent}
+                        className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:brightness-105 disabled:opacity-40"
+                      >
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                        在{SESSION_LABELS[runTarget]}运行
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDuplicateFlow}
+                        className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                        复制
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDeleteFlow}
+                        className="ml-auto flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-600 hover:bg-rose-100 dark:border-rose-500/30 dark:bg-rose-950/30 dark:text-rose-300"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        删除
+                      </button>
+                    </>
+                  )}
+                </div>
+                {isNew && !canSave && (
+                  <p className="mt-2 text-xs text-slate-400">填写流程名称并添加至少一个步骤后保存。</p>
                 )}
               </div>
-              {isNew && !canSave && (
-                <p className="mt-2 text-xs text-slate-400">填写配置名称并添加至少一个节点后保存。</p>
-              )}
+
+              {/* Dotted Visual Pipeline Canvas with DnD */}
+              <div className="flow-dot-canvas space-y-5 rounded-3xl border border-slate-200/80 p-3.5 shadow-inner dark:border-slate-800 sm:p-5">
+                <DndContext
+                  sensors={sensors}
+                  collisionDetection={closestCenter}
+                  onDragStart={handleDragStart}
+                  onDragOver={handleDragOver}
+                  onDragEnd={handleDragEnd}
+                  onDragCancel={() => setActiveDragId(null)}
+                >
+                  {renderPhasePipeline('steps')}
+                  {renderPhasePipeline('finally')}
+
+                  <DragOverlay dropAnimation={nodeDropAnimation}>
+                    {activeDragLocator ? (
+                      <FlowNodeCardView
+                        step={activeDragLocator.step}
+                        index={activeDragLocator.index}
+                        phase={activeDragLocator.phase}
+                        template={
+                          nodeMap.get(`${activeDragLocator.step.tool}:${activeDragLocator.step.task}`) ||
+                          nodeMap.get(activeDragLocator.step.task) ||
+                          null
+                        }
+                        selected
+                        isOverlay
+                      />
+                    ) : null}
+                  </DragOverlay>
+                </DndContext>
+              </div>
+            </>
+          ) : (
+            <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500 shadow-card dark:border-slate-800 dark:bg-slate-900">
+              点击上方「新建流程」开始编排，或切换到「任务库 · 单跑」直接单任务试跑
             </div>
-
-            {/* Dotted Visual Pipeline Canvas with DnD */}
-            <div className="flow-dot-canvas space-y-5 rounded-3xl border border-slate-200/80 p-3.5 shadow-inner dark:border-slate-800 sm:p-5">
-              <DndContext
-                sensors={sensors}
-                collisionDetection={closestCenter}
-                onDragStart={handleDragStart}
-                onDragOver={handleDragOver}
-                onDragEnd={handleDragEnd}
-                onDragCancel={() => setActiveDragId(null)}
-              >
-                {renderPhasePipeline('steps')}
-                {renderPhasePipeline('finally')}
-
-                <DragOverlay dropAnimation={nodeDropAnimation}>
-                  {activeDragLocator ? (
-                    <FlowNodeCardView
-                      step={activeDragLocator.step}
-                      index={activeDragLocator.index}
-                      phase={activeDragLocator.phase}
-                      template={
-                        nodeMap.get(`${activeDragLocator.step.tool}:${activeDragLocator.step.task}`) ||
-                        nodeMap.get(activeDragLocator.step.task) ||
-                        null
-                      }
-                      selected
-                      isOverlay
-                    />
-                  ) : null}
-                </DragOverlay>
-              </DndContext>
-            </div>
-          </div>
-
-          {/* Desktop Right Column: Live Node Inspector */}
-          <aside className="hidden h-[calc(100vh-11rem)] flex-col overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-card dark:border-slate-800 dark:bg-slate-900/90 xl:flex">
-            <NodeConfigPanel
-              mode="inline"
-              step={selectedLocator?.step || null}
-              phase={selectedLocator?.phase || 'steps'}
-              template={selectedTemplate}
-              onUpdate={(nextStep) => {
-                if (!selectedLocator) return
-                patchDraft((prev) => {
-                  const arr = [...prev[selectedLocator.phase]]
-                  arr[selectedLocator.index] = nextStep
-                  return { ...prev, [selectedLocator.phase]: arr }
-                })
-              }}
-              onRunSingle={handleRunSingle}
-              onToast={onToast}
-            />
-          </aside>
+          )}
         </div>
-      ) : (
-        <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500 shadow-card dark:border-slate-800 dark:bg-slate-900">
-          点击上方「新建流程」开始编排
-        </div>
-      )}
 
-      {/* Mobile & Insert-at-Index Node Library Modal */}
+      </div>
+
+      {/* Node / Standalone Task Configuration Modal */}
+      {renderConfigModal()}
+
+      {/* Inline Insert-at-Index Node Library Modal */}
       <NodeLibraryModal
         open={insertTarget !== null}
         targetLabel={
@@ -662,34 +760,15 @@ export const FlowsPage: React.FC<Props> = ({
               : '执行步骤'
         }
         catalog={catalog}
+        disableRun={!!activeRunId}
         onClose={() => setInsertTarget(null)}
-        onPick={(node) => {
+        onAdd={(node) => {
           if (!insertTarget) return
           insertNodeAt(node, insertTarget.phase, insertTarget.index)
         }}
+        onInspect={handleInspectTemplate}
+        onQuickRun={handleQuickRunTemplate}
       />
-
-      {/* Mobile/Tablet Bottom Config Drawer (hidden on xl where inline inspector is always visible) */}
-      {mobileDrawerOpen && selectedLocator && (
-        <div className="xl:hidden">
-          <NodeConfigPanel
-            mode="drawer"
-            step={selectedLocator.step}
-            phase={selectedLocator.phase}
-            template={selectedTemplate}
-            onClose={() => setMobileDrawerOpen(false)}
-            onUpdate={(nextStep) => {
-              patchDraft((prev) => {
-                const arr = [...prev[selectedLocator.phase]]
-                arr[selectedLocator.index] = nextStep
-                return { ...prev, [selectedLocator.phase]: arr }
-              })
-            }}
-            onRunSingle={handleRunSingle}
-            onToast={onToast}
-          />
-        </div>
-      )}
     </fieldset>
   )
 }

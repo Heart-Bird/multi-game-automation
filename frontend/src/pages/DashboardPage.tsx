@@ -18,12 +18,15 @@ import {
   XCircle,
 } from 'lucide-react'
 import { api } from '../api'
+import { SESSION_LABELS } from '../types'
+import type { SessionTarget } from '../types'
 import type { FlowDoc, RunRecord, ScheduleItem, TwinStatus } from '../types'
 
 interface Props {
   flows: FlowDoc[]
   runs: RunRecord[]
   activeRunId: string | null
+  runTarget: SessionTarget
   liveLogs: string[]
   twin: TwinStatus | null
   onRefresh: () => void
@@ -65,6 +68,7 @@ export const DashboardPage: React.FC<Props> = ({
   flows,
   runs,
   activeRunId,
+  runTarget,
   liveLogs,
   twin,
   onRefresh,
@@ -108,7 +112,7 @@ export const DashboardPage: React.FC<Props> = ({
 
   const handleStartFlow = async (flow: FlowDoc) => {
     try {
-      await api.startRun({ flow_id: flow.id })
+      await api.startRun({ flow_id: flow.id, target: runTarget })
       onToast(`已启动「${flow.name}」`)
       onRefresh()
     } catch (err: any) {
@@ -118,8 +122,8 @@ export const DashboardPage: React.FC<Props> = ({
 
   const handleStopRun = async () => {
     try {
-      const r = await api.stopRun()
-      onToast(r.message)
+      const r = await api.stopRun(runTarget)
+      onToast(r.message, !r.ok)
     } catch (err: any) {
       onToast(err.message || '停止失败', true)
     }
@@ -214,7 +218,7 @@ export const DashboardPage: React.FC<Props> = ({
             {activeRun ? '正在运行' : '空闲中'}
           </div>
           <div className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400">
-            {activeRun ? activeRun.flow_name : '选择下方流程即可一键启动'}
+            {activeRun ? `${SESSION_LABELS[runTarget]} · ${activeRun.flow_name}` : `选择下方流程，在${SESSION_LABELS[runTarget]}启动`}
           </div>
         </div>
 
@@ -532,7 +536,7 @@ export const DashboardPage: React.FC<Props> = ({
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <span className="truncate text-sm font-semibold text-slate-800 dark:text-white">{run.flow_name}</span>
+                      <span className="truncate text-sm font-semibold text-slate-800 dark:text-white">{SESSION_LABELS[run.target ?? 'twin']} · {run.flow_name}</span>
                       <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${badge.cls}`}>
                         {badge.text}
                       </span>

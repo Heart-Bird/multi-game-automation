@@ -36,9 +36,9 @@ SP_TASKS = {
 
 class SpaExecutor:
     def __init__(self, game_path=None, directory=None, close_existing=False):
-        from nte_session import require_child_session
+        from nte_session import require_run_session
 
-        self.session = require_child_session()
+        self.session = require_run_session()
         self.game_path = str(game_path or "").strip()
         self.directory = directory or create_run_directory()
         self.close_existing = close_existing
@@ -97,9 +97,9 @@ class SpaExecutor:
         return "failed", "等待 Silver Palace 游戏窗口超时。"
 
     def run(self, task_id):
-        from nte_session import require_child_session
+        from nte_session import require_run_session
 
-        if require_child_session() != self.session:
+        if require_run_session() != self.session:
             raise RuntimeError("分身会话已变化。")
         if task_id == "sp.close":
             from sp_session import close_game

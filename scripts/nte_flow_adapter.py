@@ -102,9 +102,9 @@ def install_task_cards():
 
 class NteExecutor:
     def __init__(self, needs_ok):
-        from nte_session import require_child_session
+        from nte_session import require_run_session
 
-        self.session = require_child_session()
+        self.session = require_run_session()
         if needs_ok:
             if not ctypes.windll.shell32.IsUserAnAdmin():
                 raise RuntimeError("请使用分身里的管理员终端运行 OK-NTE Flow。")

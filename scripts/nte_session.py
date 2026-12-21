@@ -45,6 +45,17 @@ def require_child_session():
     return session
 
 
+def require_run_session():
+    desktop = os.environ.get("MGA_DESKTOP_RUN_SESSION_ID")
+    if desktop is None:
+        return require_child_session()
+    session = process_session_id(os.getpid())
+    console = ctypes.windll.kernel32.WTSGetActiveConsoleSessionId()
+    if not session or session != int(desktop) or session != console:
+        raise RuntimeError("任务进程不在已指定的主桌面会话。")
+    return session
+
+
 def game_processes(session):
     matches = []
     for process in psutil.process_iter(["name"]):

@@ -225,7 +225,7 @@ def _latest_git_tag(git_url: str, use_proxy: bool = False) -> str | None:
 
 
 def _tool_is_busy(tool_id: str) -> bool:
-    if run_service.active_run_id:
+    if any(run_service.active_run_ids.values()):
         return True
     py_parent = str(TOOL_SPECS[tool_id]["python_exe"].parent).lower()
     for p in psutil.process_iter(["name", "exe", "cmdline"]):

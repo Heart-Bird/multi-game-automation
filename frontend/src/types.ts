@@ -80,7 +80,11 @@ export interface RunStepRecord {
   finished_at?: string | null
 }
 
+export const SESSION_LABELS = { twin: '分身', desktop: '主桌面' } as const
+export type SessionTarget = keyof typeof SESSION_LABELS
+
 export interface RunRecord {
+  target?: SessionTarget
   id: string
   flow_id: string | null
   flow_name: string

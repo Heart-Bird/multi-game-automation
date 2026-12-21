@@ -19,9 +19,9 @@ def main() -> int:
     if str(scripts_dir) not in sys.path:
         sys.path.insert(0, str(scripts_dir))
 
-    from nte_session import require_child_session
+    from nte_session import require_run_session
 
-    session = require_child_session()
+    session = require_run_session()
     args = list(sys.argv[1:])
 
     override_path = None

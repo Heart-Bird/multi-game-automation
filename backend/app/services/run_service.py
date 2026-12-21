@@ -13,7 +13,7 @@ from uuid import uuid4
 import httpx
 
 from app.core.events import event_bus
-from app.core.paths import FLOW_RUNS_DIR, ensure_dirs
+from app.core.paths import FLOW_RUNS_DIR, SESSION_LABELS, SessionTarget, ensure_dirs
 from app.core.storage import storage, utc_now_iso
 from app.services.catalog_service import catalog_service
 from app.services.flow_service import flow_service
@@ -35,11 +35,16 @@ class RunService:
     def __init__(self) -> None:
         ensure_dirs()
         self._lock = threading.Lock()
-        self._active_run_id: str | None = None
+        self._active_run_ids: dict[SessionTarget, str | None] = {"twin": None, "desktop": None}
+
+    @property
+    def active_run_ids(self) -> dict[SessionTarget, str | None]:
+        with self._lock:
+            return self._active_run_ids.copy()
 
     @property
     def active_run_id(self) -> str | None:
-        return self._active_run_id
+        return self.active_run_ids["twin"]
 
     def start_flow_run(
         self,
@@ -49,10 +54,15 @@ class RunService:
         single_step: dict[str, Any] | None = None,
         trigger: str = "manual",
         after_action: str = "keep",
+        target: SessionTarget = "twin",
     ) -> dict[str, Any]:
+        if target not in ("twin", "desktop"):
+            raise ValueError("运行目标须为主桌面或分身。")
+        if target == "desktop" and after_action in ("disconnect", "stop"):
+            raise ValueError("关闭或断开会话的收尾动作仅适用于分身。")
         with self._lock:
-            if self._active_run_id is not None:
-                raise RuntimeError(f"当前已有任务正在运行 ({self._active_run_id})，请先等待结束或停止。")
+            if self._active_run_ids[target] is not None:
+                raise RuntimeError(f"{SESSION_LABELS[target]}已有任务运行，请先等待结束或停止。")
 
             if single_step is not None:
                 node_meta = catalog_service.find_node(single_step.get("tool"), single_step["task"])
@@ -93,6 +103,8 @@ class RunService:
             plan = {
                 "run_id": run_id,
                 "name": flow_doc["name"],
+                "target": target,
+                "after_action": after_action,
                 "run_dir": str(run_dir),
                 "steps": flow_doc.get("steps") or [],
                 "finally": flow_doc.get("finally") or [],
@@ -109,15 +121,43 @@ class RunService:
                 log_dir=str(run_dir),
                 plan=plan,
             )
-            self._active_run_id = run_id
+            self._active_run_ids[target] = run_id
 
         event_bus.emit_sync("run.updated", run_record)
         threading.Thread(
             target=self._execute_thread,
-            args=(run_id, plan_file, run_dir, settings, after_action),
+            args=(run_id, plan_file, run_dir, settings, after_action, target),
             daemon=True,
         ).start()
         return run_record
+
+    def recover_runs(self) -> None:
+        """Reattach the web service to workers that survived its restart."""
+        for record in storage.unfinished_runs():
+            target = record["target"]
+            run_id = record["id"]
+            current = twin_controller.get_status(target) if target in SESSION_LABELS else {}
+            session_id = current.get("session_id")
+            if not current.get("agent_online") or current.get("active_run_id") != run_id or session_id is None:
+                storage.update_run(
+                    run_id, status="failed", finished_at=utc_now_iso(), error="服务重启时未找到对应的会话任务。"
+                )
+                continue
+
+            plan = record["plan"]
+            run_dir = Path(record["log_dir"] or FLOW_RUNS_DIR / run_id)
+            after_action = plan.get("after_action")
+            if after_action is None and record["trigger"].startswith("schedule:"):
+                schedule = next((s for s in storage.list_schedules() if s.get("last_run_id") == run_id), None)
+                after_action = schedule.get("after_action") if schedule else None
+            with self._lock:
+                self._active_run_ids[target] = run_id
+            threading.Thread(
+                target=self._execute_thread,
+                args=(run_id, run_dir / "plan.json", run_dir, plan.get("settings") or {},
+                      after_action or "keep", target, session_id),
+                daemon=True,
+            ).start()
 
     def _execute_thread(
         self,
@@ -126,46 +166,57 @@ class RunService:
         run_dir: Path,
         settings: dict[str, Any],
         after_action: str,
+        target: SessionTarget,
+        current_session_id: int | None = None,
     ) -> None:
         steps_state: list[dict[str, Any]] = []
         final_status = "failed"
         error_msg: str | None = None
         try:
-            # Ensure child session & agent are ready
-            twin_status = twin_controller.get_status()
-            if twin_status["state"] != "active" or not twin_status["agent_online"]:
-                if settings.get("auto_start_twin_on_run", True):
-                    event_bus.emit_sync("run.log", {"run_id": run_id, "line": "分身未连接，正在自动启动/重连桌面分身..."})
-                    twin_controller.start()
-                else:
-                    raise RuntimeError("桌面分身未开启，请先在「桌面分身」页面开启或重连。")
-
-            # Dispatch to child-session agent
-            with httpx.Client(timeout=15.0, trust_env=False) as client:
-                r = client.post(
-                    f"{twin_controller.agent_base}/flow/start",
-                    json={"run_id": run_id, "plan_file": str(plan_file), "run_dir": str(run_dir)},
+            agent = twin_controller.agent_address(target)
+            target_name = SESSION_LABELS[target]
+            session_id = current_session_id
+            if session_id is None:
+                stop_flag = run_dir / "run.stop"
+                if stop_flag.exists():
+                    final_status = "cancelled"
+                    return
+                status = twin_controller.get_status(target)
+                if target == "twin" and status["state"] != "active" and settings.get("auto_start_twin_on_run", True):
+                    event_bus.emit_sync("run.log", {"run_id": run_id, "line": "正在连接桌面分身..."})
+                session_id = twin_controller.prepare_agent(
+                    target, auto_start_twin=settings.get("auto_start_twin_on_run", True)
                 )
-                if r.status_code != 200:
-                    raise RuntimeError(f"无法在分身内启动 Flow: {r.text}")
+                if stop_flag.exists():
+                    final_status = "cancelled"
+                    return
+
+                with httpx.Client(timeout=15.0, trust_env=False) as client:
+                    r = client.post(
+                        f"{agent}/flow/start",
+                        json={
+                            "run_id": run_id, "plan_file": str(plan_file),
+                            "run_dir": str(run_dir), "session_id": session_id,
+                        },
+                    )
+                    if r.status_code != 200:
+                        raise RuntimeError(f"无法在{target_name}启动流程：{r.text}")
 
             cursor = 0
+            failures = 0
             while True:
                 time.sleep(0.5)
                 try:
                     with httpx.Client(timeout=5.0, trust_env=False) as client:
-                        res = client.get(
-                            f"{twin_controller.agent_base}/flow/events",
-                            params={"run_id": run_id, "cursor": cursor},
-                        )
-                        if res.status_code != 200:
-                            continue
+                        res = client.get(f"{agent}/flow/events", params={"run_id": run_id, "cursor": cursor})
+                        res.raise_for_status()
                         payload = res.json()
-                except Exception:
-                    # Check if flow.json finished or session dropped
-                    sf = twin_controller.get_status()
-                    if sf["state"] == "closed":
-                        error_msg = "桌面分身在执行期间已注销。"
+                    failures = 0
+                except (httpx.HTTPError, ValueError):
+                    failures += 1
+                    current = twin_controller.get_status(target)
+                    if current["session_id"] != session_id or failures >= 4:
+                        error_msg = f"{target_name}执行代理已断开。"
                         break
                     continue
 
@@ -206,25 +257,26 @@ class RunService:
             error_msg = str(exc) or type(exc).__name__
             final_status = "failed"
         finally:
-            finished = storage.update_run(
-                run_id,
-                status=final_status,
-                steps=steps_state,
-                finished_at=utc_now_iso(),
-                error=error_msg,
-            )
-            with self._lock:
-                self._active_run_id = None
-            event_bus.emit_sync("run.updated", finished)
-
-            # Optional post-run twin action (used by schedules)
             try:
-                if after_action == "disconnect":
-                    twin_controller.disconnect()
-                elif after_action == "stop":
-                    twin_controller.stop()
-            except Exception:
-                pass
+                finished = storage.update_run(
+                    run_id,
+                    status=final_status,
+                    steps=steps_state,
+                    finished_at=utc_now_iso(),
+                    error=error_msg,
+                )
+                if target == "twin":
+                    try:
+                        if after_action == "disconnect":
+                            twin_controller.disconnect()
+                        elif after_action == "stop":
+                            twin_controller.stop()
+                    except Exception:
+                        pass
+            finally:
+                with self._lock:
+                    self._active_run_ids[target] = None
+            event_bus.emit_sync("run.updated", finished)
 
             # Optional DingTalk notification
             if settings.get("dingtalk_webhook") and finished:
@@ -236,22 +288,18 @@ class RunService:
                     summary_lines.append(f"异常：{error_msg}")
                 _send_dingtalk(settings["dingtalk_webhook"], "\n".join(summary_lines))
 
-    def stop_active_run(self) -> dict[str, Any]:
-        run_id = self._active_run_id
+    def stop_active_run(self, target: SessionTarget = "twin") -> dict[str, Any]:
+        run_id = self.active_run_ids[target]
         if not run_id:
-            return {"ok": True, "message": "当前没有正在运行的任务。"}
+            return {"ok": True, "message": f"{SESSION_LABELS[target]}没有正在运行的任务。"}
         run = storage.get_run(run_id)
-        if run and run.get("log_dir"):
-            try:
-                (Path(run["log_dir"]) / "run.stop").touch()
-            except Exception:
-                pass
+        if not run or not run.get("log_dir"):
+            return {"ok": False, "message": "找不到任务运行目录。"}
         try:
-            with httpx.Client(timeout=3.0, trust_env=False) as client:
-                client.post(f"{twin_controller.agent_base}/flow/stop")
-        except Exception:
-            pass
-        return {"ok": True, "run_id": run_id, "message": "已发送停止信号。"}
+            (Path(run["log_dir"]) / "run.stop").touch()
+        except OSError as exc:
+            return {"ok": False, "message": f"发送停止信号失败：{exc}"}
+        return {"ok": True, "run_id": run_id, "message": f"已发送{SESSION_LABELS[target]}任务停止信号。"}
 
     def list_runs(self, limit: int = 40) -> list[dict[str, Any]]:
         db_runs = storage.list_runs(limit=limit)
@@ -279,6 +327,7 @@ class RunService:
                             "flow_id": None,
                             "flow_name": data.get("name") or d.name,
                             "trigger": "cli",
+                            "target": data.get("target", "twin"),
                             "status": st,
                             "started_at": datetime.fromtimestamp(d.stat().st_mtime).isoformat(timespec="seconds"),
                             "finished_at": datetime.fromtimestamp(fj.stat().st_mtime).isoformat(timespec="seconds"),

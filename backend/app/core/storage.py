@@ -86,10 +86,6 @@ class Storage:
                 );
                 """
             )
-            conn.execute(
-                "UPDATE runs SET status='failed', finished_at=?, error='服务重启导致任务中断' WHERE status IN ('running','queued')",
-                (utc_now_iso(),),
-            )
             conn.commit()
 
     # ---------- Settings ----------
@@ -196,7 +192,9 @@ class Storage:
         return self.get_run(run_id)
 
     def _row_to_run(self, row: sqlite3.Row) -> dict[str, Any]:
+        plan = json.loads(row["plan_json"] or "{}")
         return {
+            "target": plan.get("target", "twin"),
             "id": row["id"],
             "flow_id": row["flow_id"],
             "flow_name": row["flow_name"],
@@ -206,7 +204,7 @@ class Storage:
             "finished_at": row["finished_at"],
             "log_dir": row["log_dir"],
             "steps": json.loads(row["steps_json"] or "[]"),
-            "plan": json.loads(row["plan_json"] or "{}"),
+            "plan": plan,
             "error": row["error"],
         }
 
@@ -214,6 +212,11 @@ class Storage:
         with self._lock, self._conn() as conn:
             row = conn.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
             return self._row_to_run(row) if row else None
+
+    def unfinished_runs(self) -> list[dict[str, Any]]:
+        with self._lock, self._conn() as conn:
+            rows = conn.execute("SELECT * FROM runs WHERE status IN ('running','queued')").fetchall()
+            return [self._row_to_run(row) for row in rows]
 
     def list_runs(self, limit: int = 50) -> list[dict[str, Any]]:
         with self._lock, self._conn() as conn:

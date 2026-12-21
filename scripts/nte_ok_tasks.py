@@ -20,7 +20,7 @@ from src.tasks.daily.DailyClaimTask import DailyClaimTask
 from src.tasks.daily.FountainTask import FountainTask
 from src.tasks.daily.FurnitureTask import FurnitureTask
 
-from nte_session import process_for_game_window, require_child_session
+from nte_session import process_for_game_window, require_run_session
 
 
 class NteStep(NTEOneTimeTask, BaseNTETask):
@@ -34,7 +34,7 @@ class NteStep(NTEOneTimeTask, BaseNTETask):
         output = os.environ.get("NTE_FLOW_STEP_RESULT")
         with self.watch_for_stop():
             try:
-                session = require_child_session()
+                session = require_run_session()
                 super().run()
                 hwnd = self.executor.device_manager.hwnd_window.hwnd
                 process_for_game_window(hwnd, session)

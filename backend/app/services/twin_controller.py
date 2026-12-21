@@ -25,7 +25,9 @@ import psutil
 
 from app.core.events import event_bus
 from app.core.paths import (
-    AGENT_PORT,
+    SESSION_AGENT_PORTS,
+    SESSION_LABELS,
+    SessionTarget,
     BACKEND_DIR,
     PROJECT_ROOT,
     TWIN_HOST_EXE,
@@ -131,6 +133,19 @@ def active_console_session_id() -> int:
     return sid if sid != 0xFFFFFFFF else 1
 
 
+def find_target_session(target: SessionTarget) -> tuple[int | None, str]:
+    if target == "twin":
+        return find_child_session()
+    sid = int(_kernel32.WTSGetActiveConsoleSessionId())
+    if sid <= 0 or sid == WTS_NO_SESSION:
+        return None, "closed"
+    username = (_wts_query(sid, 5) or b"").decode("utf-16-le", errors="ignore").rstrip("\0")
+    state = _wts_query(sid, WTS_CONNECT_STATE)
+    if not username or username.casefold() != (os.environ.get("USERNAME") or "").casefold():
+        return None, "closed"
+    return sid, "active" if state and int.from_bytes(state[:4], "little") == WTS_STATE_ACTIVE else "disconnected"
+
+
 def _current_user_sid() -> str:
     import win32api
     import win32security
@@ -190,6 +205,7 @@ def _run_in_session_via_scheduler(
         # Note: Task Scheduler RunEx requires user=None when running as current interactive user
         reg_task.RunEx(None, TASK_RUN_USE_SESSION_ID, int(session_id), "")
     finally:
+        reg_task = action = td = root = svc = None
         pythoncom.CoUninitialize()
 
 
@@ -204,12 +220,17 @@ class TwinController:
         self._op_lock = threading.Lock()
         self._state_file = TWIN_STATE_DIR / "rdp_host_state.json"
         self._stop_file = TWIN_STATE_DIR / "rdp_host.stop"
-        self.agent_base = f"http://127.0.0.1:{AGENT_PORT}"
+        self.agent_base = self.agent_address("twin")
+        self._agent_locks = {target: threading.Lock() for target in SESSION_AGENT_PORTS}
 
-    def _agent_health(self, timeout: float = 1.2) -> dict[str, Any] | None:
+    @staticmethod
+    def agent_address(target: SessionTarget) -> str:
+        return f"http://127.0.0.1:{SESSION_AGENT_PORTS[target]}"
+
+    def _agent_health(self, timeout: float = 1.2, *, target: SessionTarget = "twin") -> dict[str, Any] | None:
         try:
             with httpx.Client(timeout=timeout, trust_env=False) as client:
-                r = client.get(f"{self.agent_base}/health")
+                r = client.get(f"{self.agent_address(target)}/health")
                 if r.status_code == 200:
                     return r.json()
         except Exception:
@@ -257,53 +278,76 @@ class TwinController:
             highest_priv=False,
         )
 
-    def ensure_agent(self, session_id: int, wait_sec: float = 20.0) -> dict[str, Any]:
-        health = self._agent_health()
+    def ensure_agent(
+        self, session_id: int, wait_sec: float = 20.0, *, target: SessionTarget = "twin"
+    ) -> dict[str, Any]:
+        with self._agent_locks[target]:
+            return self._ensure_agent(target, session_id, wait_sec)
+
+    def _ensure_agent(self, target: SessionTarget, session_id: int, wait_sec: float) -> dict[str, Any]:
+        sid, state = find_target_session(target)
+        console_id = int(_kernel32.WTSGetActiveConsoleSessionId())
+        if state != "active" or sid != session_id or (target == "twin" and sid == console_id):
+            raise RuntimeError(f"{SESSION_LABELS[target]}会话已变化。")
+        health = self._agent_health(target=target)
         if health and int(health.get("session_id", -1)) == session_id:
             return health
 
         if health:
             try:
                 with httpx.Client(timeout=2.0, trust_env=False) as client:
-                    client.post(f"{self.agent_base}/shutdown")
+                    client.post(f"{self.agent_address(target)}/shutdown")
                 time.sleep(0.5)
             except Exception:
                 pass
 
         pythonw = Path(sys.executable).with_name("pythonw.exe")
+        if target == "desktop" and not pythonw.is_file():
+            raise RuntimeError("无法找到用于后台启动主桌面代理的 pythonw.exe。")
         py_exe = str(pythonw if pythonw.is_file() else sys.executable)
         agent_script = str(BACKEND_DIR / "app" / "agent" / "twin_session_agent.py")
         _run_in_session_via_scheduler(
-            "MGA_TwinSessionAgent",
+            "MGA_TwinSessionAgent" if target == "twin" else "MGA_DesktopSessionAgent",
             session_id,
             py_exe,
-            f'-B "{agent_script}"',
+            f'-B "{agent_script}" --target {target}',
             str(PROJECT_ROOT),
             highest_priv=True,
         )
 
         deadline = time.monotonic() + wait_sec
         while time.monotonic() < deadline:
-            health = self._agent_health()
+            health = self._agent_health(target=target)
             if health and int(health.get("session_id", -1)) == session_id:
                 return health
             time.sleep(0.5)
-        raise RuntimeError(f"等待分身会话 {session_id} 内代理启动超时。")
+        raise RuntimeError(f"等待{SESSION_LABELS[target]}会话 {session_id} 内代理启动超时。")
 
-    def get_status(self) -> dict[str, Any]:
-        sid, state = find_child_session()
-        health = self._agent_health(timeout=0.8) if sid is not None else None
+    def prepare_agent(self, target: SessionTarget, *, auto_start_twin: bool = False) -> int:
+        sid, state = find_target_session(target)
+        if target == "twin" and state != "active" and auto_start_twin:
+            status = self.start()
+            sid, state = status["session_id"], status["state"]
+        if state != "active" or sid is None:
+            raise RuntimeError(f"{SESSION_LABELS[target]}当前没有可用的会话。")
+        self.ensure_agent(sid, target=target)
+        return sid
+
+    def get_status(self, target: SessionTarget = "twin") -> dict[str, Any]:
+        sid, state = find_target_session(target)
+        health = self._agent_health(timeout=0.8, target=target) if sid is not None else None
         agent_ok = bool(health and int(health.get("session_id", -1)) == sid)
 
         host_state = None
-        if self._state_file.is_file():
+        if target == "twin" and self._state_file.is_file():
             try:
                 host_state = json.loads(self._state_file.read_text(encoding="utf-8"))
             except Exception:
                 host_state = None
 
-        saved_account = self.read_saved_account()
+        saved_account = self.read_saved_account() if target == "twin" else ""
         return {
+            "target": target,
             "state": state,
             "session_id": sid,
             "child_sessions_enabled": is_child_sessions_enabled(),
@@ -399,13 +443,10 @@ class TwinController:
             event_bus.emit_sync("twin.status", st)
             return st
 
-    def focus_game(self) -> dict[str, Any]:
-        sid, state = find_child_session()
-        if state != "active" or sid is None:
-            raise RuntimeError("分身当前未处于连接状态。")
-        self.ensure_agent(sid)
+    def focus_game(self, target: SessionTarget = "twin") -> dict[str, Any]:
+        self.prepare_agent(target)
         with httpx.Client(timeout=5.0, trust_env=False) as client:
-            r = client.post(f"{self.agent_base}/focus-game")
+            r = client.post(f"{self.agent_address(target)}/focus-game")
             return r.json()
 
     def read_saved_account(self) -> str:

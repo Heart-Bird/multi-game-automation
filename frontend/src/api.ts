@@ -4,6 +4,7 @@ import type {
   FlowStep,
   PlatformSettings,
   RunRecord,
+  SessionTarget,
   ScheduleItem,
   ToolJob,
   ToolUpdateInfo,
@@ -63,23 +64,25 @@ export const api = {
   deleteFlow: (id: string) => req(`/api/v1/flows/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   // Runs
-  listRuns: (limit = 40) => req<{ active_run_id: string | null; runs: RunRecord[] }>(`/api/v1/runs?limit=${limit}`),
+  listRuns: (limit = 40) => req<{ active_run_id: string | null; active_run_ids?: Record<SessionTarget, string | null>; runs: RunRecord[] }>(`/api/v1/runs?limit=${limit}`),
   getRun: (id: string) => req<RunRecord>(`/api/v1/runs/${encodeURIComponent(id)}`),
-  startRun: (payload: { flow_id?: string; single_step?: Partial<FlowStep>; inline_flow?: Partial<FlowDoc> }) =>
+  startRun: (payload: { flow_id?: string; single_step?: Partial<FlowStep>; inline_flow?: Partial<FlowDoc>; target?: SessionTarget }) =>
     req<RunRecord>('/api/v1/runs', { method: 'POST', body: JSON.stringify(payload) }),
-  stopRun: () => req<{ ok: boolean; message: string }>('/api/v1/runs/stop', { method: 'POST' }),
+  stopRun: (target: SessionTarget = 'twin') =>
+    req<{ ok: boolean; message: string }>(`/api/v1/runs/stop?target=${target}`, { method: 'POST' }),
   getRunLog: (runId: string, filename: string) =>
     req<string>(`/api/v1/runs/${encodeURIComponent(runId)}/logs/${encodeURIComponent(filename)}`),
 
   // Twin
-  getTwinStatus: () => req<TwinStatus>('/api/v1/twin/status'),
+  getTwinStatus: (target: SessionTarget = 'twin') => req<TwinStatus>(`/api/v1/twin/status?target=${target}`),
   startTwin: () => req<TwinStatus>('/api/v1/twin/start', { method: 'POST' }),
   reconnectTwin: () => req<TwinStatus>('/api/v1/twin/reconnect', { method: 'POST' }),
   disconnectTwin: () => req<TwinStatus>('/api/v1/twin/disconnect', { method: 'POST' }),
   stopTwin: () => req<TwinStatus>('/api/v1/twin/stop', { method: 'POST' }),
-  focusTwinGame: () => req<{ ok: boolean; detail: string }>('/api/v1/twin/focus-game', { method: 'POST' }),
-  sendTwinInput: (ev: Record<string, any>) =>
-    req('/api/v1/twin/input', { method: 'POST', body: JSON.stringify(ev) }),
+  focusTwinGame: (target: SessionTarget = 'twin') =>
+    req<{ ok: boolean; detail: string }>(`/api/v1/twin/focus-game?target=${target}`, { method: 'POST' }),
+  sendTwinInput: (ev: Record<string, any>, target: SessionTarget = 'twin') =>
+    req(`/api/v1/twin/input?target=${target}`, { method: 'POST', body: JSON.stringify(ev) }),
   saveTwinCredentials: (account: string, password: string) =>
     req<{ ok: boolean; saved_account: string }>('/api/v1/twin/credentials', {
       method: 'PUT',

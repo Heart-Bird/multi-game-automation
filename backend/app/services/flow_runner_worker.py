@@ -667,9 +667,9 @@ def main() -> int:
 
     session_id = 0
     if needs_game_session:
-        from nte_session import require_child_session
+        from nte_session import require_run_session
 
-        session_id = require_child_session()
+        session_id = require_run_session()
 
     ap_runtime = ApSessionRuntime(
         Path(settings.get("ap_exe_path") or r"D:\AzurPromilia\AzurPromilia_Game\AzurPromilia.exe"),
