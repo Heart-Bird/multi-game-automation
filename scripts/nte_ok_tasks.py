@@ -210,7 +210,21 @@ class NteActivityStep(NteStep):
 
     def perform(self):
         with self.use_native_task(DailyClaimTask) as task:
-            if not task.claim_activity_rewards():
+            scroll = task.scroll
+
+            def scroll_without_activity_offset(x, y, count):
+                if (x, y, count) == (0.2379, 0.7285, 200):
+                    task.log_info("跳过活跃度任务卡的预置滚动")
+                    return
+                return scroll(x, y, count)
+
+            task.scroll = scroll_without_activity_offset
+            try:
+                claimed = task.claim_activity_rewards()
+            finally:
+                task.scroll = scroll
+
+            if not claimed:
                 return "failed", "异环未识别到可领取或已领取的活跃度奖励。"
             if not task.wait_feature(
                 Labels.f1_activity_claimed, box=Labels.box_f1_activity_reward,

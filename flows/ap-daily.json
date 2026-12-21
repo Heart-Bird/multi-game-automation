@@ -43,27 +43,9 @@
       "on_error": "continue",
       "retry": 0,
       "timeout_sec": 600,
-      "config_overrides": {}
-    },
-    {
-      "id": "step_5_51010a",
-      "tool": "ok-ap",
-      "task": "HomeOrderTask",
-      "enabled": true,
-      "on_error": "continue",
-      "retry": 0,
-      "timeout_sec": 600,
-      "config_overrides": {}
-    },
-    {
-      "id": "step_6_15bde6",
-      "tool": "ok-ap",
-      "task": "ClaimDailyTask",
-      "enabled": true,
-      "on_error": "continue",
-      "retry": 0,
-      "timeout_sec": 900,
-      "config_overrides": {}
+      "config_overrides": {
+        "自动添加种子": true
+      }
     },
     {
       "id": "step_7_2dd3d2",
@@ -79,23 +61,33 @@
       }
     },
     {
-      "id": "n_mxsgtknj_wbs",
+      "id": "n_mxx00sgx_7dj",
       "tool": "ok-ap",
       "task": "HomeInventoryTask",
       "enabled": true,
       "on_error": "continue",
       "retry": 0,
-      "timeout_sec": 900,
+      "timeout_sec": null,
       "config_overrides": {}
     },
     {
-      "id": "n_mxsgttso_cg1",
+      "id": "step_5_51010a",
       "tool": "ok-ap",
-      "task": "CommissionDailyTask",
+      "task": "HomeOrderTask",
       "enabled": true,
       "on_error": "continue",
       "retry": 0,
-      "timeout_sec": 3600,
+      "timeout_sec": null,
+      "config_overrides": {}
+    },
+    {
+      "id": "step_6_15bde6",
+      "tool": "ok-ap",
+      "task": "ClaimDailyTask",
+      "enabled": true,
+      "on_error": "continue",
+      "retry": 0,
+      "timeout_sec": 900,
       "config_overrides": {}
     }
   ],

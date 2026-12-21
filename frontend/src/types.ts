@@ -163,10 +163,13 @@ export interface ApRestockRule {
   item_id: number
   name: string
   stock: number | null
-  threshold: number
-  quantity: number
+  trigger: 'below' | 'always'
+  quantity_mode: 'fixed' | 'materials'
+  threshold: number | null
+  quantity: number | null
   enabled: boolean
   kiln: boolean
+  has_native_fallback: boolean
 }
 
 export interface ApRestockSnapshot {
@@ -179,7 +182,7 @@ export interface ApRestockSettings extends ApRestockSnapshot {
   max_quantity: number
 }
 
-export type ApRestockUpdate = Pick<ApRestockRule, 'threshold' | 'quantity' | 'enabled' | 'kiln'> & {
+export type ApRestockUpdate = Pick<ApRestockRule, 'trigger' | 'quantity_mode' | 'threshold' | 'quantity' | 'enabled' | 'kiln'> & {
   revision: string
 }
 

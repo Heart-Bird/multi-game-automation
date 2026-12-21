@@ -1,8 +1,9 @@
-"""Expose native OK-AP replenishment rules to the console."""
+"""Expose OK-AP and platform replenishment rules to the console."""
 
 import json
 import os
 import subprocess
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -14,8 +15,10 @@ router = APIRouter(prefix="/api/v1/tools/ok-ap/home-restock")
 
 class RuleUpdate(BaseModel):
     revision: str = Field(pattern=r"^[a-f0-9]{64}$")
-    threshold: int = Field(gt=0, strict=True)
-    quantity: int = Field(gt=0, strict=True)
+    trigger: Literal["below", "always"] = "below"
+    quantity_mode: Literal["fixed", "materials"] = "fixed"
+    threshold: int | None = Field(default=None, gt=0, strict=True)
+    quantity: int | None = Field(default=None, gt=0, strict=True)
     enabled: bool = True
     kiln: bool = False
 

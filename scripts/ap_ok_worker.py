@@ -34,6 +34,25 @@ def run_home_harvest(task, add_seeds=False):
     return deposit()
 
 
+def install_backpack_close_delay():
+    """Give the backpack transition time to finish before retrying Esc."""
+    from src.home import inventory
+
+    def close_backpack(reader):
+        task = reader.task
+        for frame in task.loop(5, raise_if_time_out=False):
+            if frame is None:
+                continue
+            if task._ui_page_appear_in_frame(inventory.page_menu, frame):
+                return
+            image = inventory.reference_frame(frame)
+            if inventory.active_tab(image) is not None or inventory.active_equip_tab(image) is not None:
+                task.send_key("esc", after_sleep=2.0)
+        raise inventory.HomeReadError("Could not close backpack")
+
+    inventory.HomeInventory._close_backpack = close_backpack
+
+
 def main():
     from nte_session import process_session_id, require_run_session
 
@@ -79,6 +98,12 @@ def main():
     from src.config import config
     from src.core.base_game_task import BaseGameTask
     from src.interaction.mouse import InputFocusError
+
+    from ap_restock_policy import install_for_platform
+
+    install_for_platform()
+    if name != "ApReadyTask":
+        install_backpack_close_delay()
 
     game = psutil.Process(pid)
 

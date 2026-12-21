@@ -5,6 +5,8 @@ import type { ApRestockRule, ApRestockSettings } from '../types'
 
 interface Draft {
   itemId: string
+  trigger: ApRestockRule['trigger']
+  quantityMode: ApRestockRule['quantity_mode']
   threshold: string
   quantity: string
   enabled: boolean
@@ -45,13 +47,24 @@ export function ApRestockRules({ onToast }: { onToast: (message: string, isErr?:
     setDraft(rule
       ? {
           itemId: String(rule.item_id),
-          threshold: String(rule.threshold),
-          quantity: String(rule.quantity),
+          trigger: rule.trigger,
+          quantityMode: rule.quantity_mode,
+          threshold: rule.threshold === null ? '' : String(rule.threshold),
+          quantity: rule.quantity === null ? '' : String(rule.quantity),
           enabled: rule.enabled,
           kiln: rule.kiln,
           existing: true,
         }
-      : { itemId: '', threshold: '', quantity: '', enabled: true, kiln: false, existing: false })
+      : {
+          itemId: '',
+          trigger: 'below',
+          quantityMode: 'fixed',
+          threshold: '',
+          quantity: '',
+          enabled: true,
+          kiln: false,
+          existing: false,
+        })
   }
 
   const save = async (event: FormEvent) => {
@@ -62,8 +75,10 @@ export function ApRestockRules({ onToast }: { onToast: (message: string, isErr?:
     try {
       const result = await api.saveApRestockRule(Number(draft.itemId), {
         revision: data.revision,
-        threshold: Number(draft.threshold),
-        quantity: Number(draft.quantity),
+        trigger: draft.trigger,
+        quantity_mode: draft.quantityMode,
+        threshold: draft.trigger === 'below' ? Number(draft.threshold) : null,
+        quantity: draft.quantityMode === 'fixed' ? Number(draft.quantity) : null,
         enabled: draft.enabled,
         kiln: draft.kiln,
       })
@@ -78,14 +93,17 @@ export function ApRestockRules({ onToast }: { onToast: (message: string, isErr?:
   }
 
   const remove = async (rule: ApRestockRule) => {
-    if (!data || saving || !window.confirm(`删除「${rule.name}」的补货规则？`)) return
+    const confirmation = rule.has_native_fallback
+      ? `让「${rule.name}」恢复使用 OK-AP 家园终端的规则？`
+      : `删除「${rule.name}」的补货规则？`
+    if (!data || saving || !window.confirm(confirmation)) return
     setSaving(true)
     setError('')
     try {
       const result = await api.deleteApRestockRule(rule.item_id, data.revision)
       setData({ ...data, ...result })
       setDraft(null)
-      onToast('已删除补货规则')
+      onToast(rule.has_native_fallback ? '已恢复原生补货规则' : '已删除补货规则')
     } catch (err) {
       setError(err instanceof Error ? err.message : '删除补货规则失败')
     } finally {
@@ -108,7 +126,7 @@ export function ApRestockRules({ onToast }: { onToast: (message: string, isErr?:
           <button type="button" className={buttonClass} disabled={busy || !data} onClick={() => edit()}>新增规则</button>
         </div>
       </div>
-      <p className="text-xs text-slate-500 dark:text-slate-400">规则与 OK-AP 家园终端共用，运行库存更新时检查。</p>
+      <p className="text-xs text-slate-500 dark:text-slate-400">库存更新时检查规则。平台设置会优先于同一物品的 OK-AP 家园终端规则。</p>
       {loading && <p role="status" className="text-xs text-slate-500">正在读取补货规则…</p>}
       {error && <p role="alert" className="text-xs text-rose-600 dark:text-rose-300">{error}</p>}
       {draft && data && (
@@ -131,17 +149,44 @@ export function ApRestockRules({ onToast }: { onToast: (message: string, isErr?:
               </>
             )}
             <div className="grid grid-cols-2 gap-2">
-              <label className="space-y-1 text-xs">
-                <span>库存低于</span>
-                <input type="number" min={1} max={data.max_quantity} step={1} required className={inputClass}
-                  value={draft.threshold} onChange={(event) => setDraft({ ...draft, threshold: event.target.value })} />
-              </label>
-              <label className="space-y-1 text-xs">
-                <span>下单数量</span>
-                <input type="number" min={1} max={data.max_quantity} step={1} required className={inputClass}
-                  value={draft.quantity} onChange={(event) => setDraft({ ...draft, quantity: event.target.value })} />
-              </label>
+              <div className="min-w-0 space-y-2">
+                <label className="block space-y-1 text-xs">
+                  <span>触发条件</span>
+                  <select className={inputClass} value={draft.trigger}
+                    onChange={(event) => setDraft({ ...draft, trigger: event.target.value as Draft['trigger'] })}>
+                    <option value="below">低于库存阈值</option>
+                    <option value="always">每次更新库存时</option>
+                  </select>
+                </label>
+                {draft.trigger === 'below' && (
+                  <label className="block space-y-1 text-xs">
+                    <span>库存低于</span>
+                    <input type="number" min={1} max={data.max_quantity} step={1} required className={inputClass}
+                      value={draft.threshold} onChange={(event) => setDraft({ ...draft, threshold: event.target.value })} />
+                  </label>
+                )}
+              </div>
+              <div className="min-w-0 space-y-2">
+                <label className="block space-y-1 text-xs">
+                  <span>下单方式</span>
+                  <select className={inputClass} value={draft.quantityMode}
+                    onChange={(event) => setDraft({ ...draft, quantityMode: event.target.value as Draft['quantityMode'] })}>
+                    <option value="fixed">固定数量</option>
+                    <option value="materials">按可用原料制作</option>
+                  </select>
+                </label>
+                {draft.quantityMode === 'fixed' && (
+                  <label className="block space-y-1 text-xs">
+                    <span>下单数量</span>
+                    <input type="number" min={1} max={data.max_quantity} step={1} required className={inputClass}
+                      value={draft.quantity} onChange={(event) => setDraft({ ...draft, quantity: event.target.value })} />
+                  </label>
+                )}
+              </div>
             </div>
+            {draft.quantityMode === 'materials' && (
+              <p className="text-xs text-slate-500 dark:text-slate-400">每轮按可用原料计算最大制作量。没有可用原料时跳过。</p>
+            )}
             <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs">
               <label className="flex items-center gap-1.5">
                 <input type="checkbox" checked={draft.enabled}
@@ -170,14 +215,18 @@ export function ApRestockRules({ onToast }: { onToast: (message: string, isErr?:
           <div>
             <div className="text-sm font-semibold">{rule.name}</div>
             <div className="text-xs text-slate-500 dark:text-slate-400">
-              库存低于 {rule.threshold} 时下单 {rule.quantity}
+              {rule.trigger === 'always' ? '每次更新库存时' : `库存低于 ${rule.threshold} 时`}
+              {' · '}
+              {rule.quantity_mode === 'materials' ? '按可用原料制作' : `下单 ${rule.quantity}`}
               {rule.stock !== null ? ` · 上次库存 ${rule.stock}` : ''}
               {!rule.enabled && ' · 已停用'}
             </div>
           </div>
           <div className="flex gap-1.5">
             <button type="button" className={buttonClass} disabled={busy} onClick={() => edit(rule)}>编辑</button>
-            <button type="button" className={buttonClass} disabled={busy} onClick={() => void remove(rule)}>删除</button>
+            <button type="button" className={buttonClass} disabled={busy} onClick={() => void remove(rule)}>
+              {rule.has_native_fallback ? '恢复原生规则' : '删除'}
+            </button>
           </div>
         </div>
       ))}
