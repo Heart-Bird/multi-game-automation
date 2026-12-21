@@ -2,6 +2,8 @@
 
 from collections import deque
 
+import cv2
+
 from ok import WaitFailedException
 from src.core.base_game_task import BaseGameTask
 from src.data.feature_list import FeatureList
@@ -12,8 +14,10 @@ from src.home.buildings import BuildingNavigator
 from src.home.harvest import claim_home
 from src.home.inventory import HomeInventory
 from src.home.planner import Batch
-from src.home.production import QUEUE_CAPACITY, QUEUE_CLAIM_BOX, QUEUE_SLOT_CENTERS, ProductionPanel
+from src.home.production import QUEUE_CAPACITY, ProductionPanel
+from src.home.reading import ratio
 from src.home.workshop import Workshop
+from src.image.home_items import crop
 
 
 PRODUCTS = (
@@ -25,6 +29,8 @@ PRODUCTS = (
     ("生产·玉米粉", "corn_flour"),
     ("生产·派派粉", "pie_flour"),
 )
+MILL_CLAIM_BOX = (0.210, 0.490, 0.248, 0.883)
+MILL_SLOT_CENTERS = tuple(0.540 + index * 0.092 for index in range(QUEUE_CAPACITY))
 MIN_BATCH = 2
 MAX_BATCH = 100
 PRIORITY_ITEMS = {
@@ -43,6 +49,26 @@ def mill_batch(recipe, stock, high_quality):
         quantity = min(MAX_BATCH, stock.get(ingredient, 0) // option.count)
         if quantity >= MIN_BATCH:
             return Batch(item, quantity, ((ingredient, option.count),))
+    return None
+
+
+def mill_slot_quantity(panel, frame, slot):
+    reader = getattr(panel, "slot_quantity", None)
+    if reader is not None:
+        return reader(frame, slot)
+
+    # OK-AP v0.11.6 retains the queue layout but no longer reads individual slots.
+    y = MILL_SLOT_CENTERS[slot]
+    area = (0.150, y - 0.016, 0.208, y + 0.018)
+    count = ratio(panel._text(frame, area))
+    if count is None:
+        digits = crop(frame, *area)
+        enlarged = cv2.resize(digits, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+        count = ratio(panel._text(enlarged, (0, 0, 1, 1)))
+    if count is not None:
+        current, total = count
+        if current.isdecimal() and int(current) <= total:
+            return total
     return None
 
 
@@ -85,13 +111,13 @@ class HomeMillTask(BaseGameTask):
         raise WaitFailedException("未在生产建筑列表中找到磨坊。")
 
     def _collect(self, panel, frame, free):
-        region = self.box_of_screen(*QUEUE_CLAIM_BOX)
+        region = self.box_of_screen(*MILL_CLAIM_BOX)
         claim = self.find_one(FeatureList.home_hatch_collect, box=region, frame=frame)
         if not claim:
             return False
         y = claim.center()[1] / self.height
-        slot = min(range(QUEUE_CAPACITY), key=lambda index: abs(QUEUE_SLOT_CENTERS[index] - y))
-        initial_quantity = panel.slot_quantity(frame, slot)
+        slot = min(range(QUEUE_CAPACITY), key=lambda index: abs(MILL_SLOT_CENTERS[index] - y))
+        initial_quantity = mill_slot_quantity(panel, frame, slot)
         for _ in range(2):
             self.click_box(claim, down_time=0.12, after_sleep=0.8)
             previous = None
@@ -108,7 +134,7 @@ class HomeMillTask(BaseGameTask):
                     FeatureList.home_hatch_collect, box=region, frame=frame
                 ):
                     # The running batch can release finished units without freeing its slot.
-                    remaining = panel.slot_quantity(frame, slot)
+                    remaining = mill_slot_quantity(panel, frame, slot)
                     if remaining is not None and remaining < initial_quantity:
                         evidence = f"本槽剩余 {initial_quantity} → {remaining}"
                 if evidence is not None and evidence == previous:

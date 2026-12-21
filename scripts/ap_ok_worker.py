@@ -8,9 +8,11 @@ from pathlib import Path
 from threading import Event, Thread
 
 
-def ap_onetime_tasks(config):
+def ap_onetime_tasks(config, task_name=None):
     tasks = list(config["onetime_tasks"])
-    if not any(name == "HomeMillTask" for _, name, *_ in tasks):
+    if task_name == "ApReadyTask":
+        tasks.append(["__main__", "ApReadyTask"])
+    elif task_name in (None, "HomeMillTask") and not any(name == "HomeMillTask" for _, name, *_ in tasks):
         tasks.append(["ap_mill_task", "HomeMillTask"])
     return tasks
 
@@ -110,7 +112,7 @@ def main():
     settings.update(use_gui=False, custom_tasks=False, plugin=False, trigger_tasks=[])
     settings["screenshots_folder"] = str(result.with_suffix(".screenshots"))
     settings["windows"] = dict(config["windows"], exe=[image.name], calculate_pc_exe_path=no_launch)
-    settings["onetime_tasks"] = [*ap_onetime_tasks(config), ["__main__", "ApReadyTask"]]
+    settings["onetime_tasks"] = ap_onetime_tasks(config, name)
     runtime = OK(settings)
     done = Event()
     status = {}
