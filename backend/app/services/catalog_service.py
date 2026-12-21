@@ -382,7 +382,11 @@ def _sp_extra_nodes() -> list[dict[str, Any]]:
                     "Training Claim Multiplier": {
                         "type": "drop_down",
                         "options": ["Auto", "1x", "2x"],
-                        "option_labels": {"Auto": "自动选择"},
+                        "option_labels": {
+                            "Auto": "自动选择",
+                            "1x": "单倍（1x）",
+                            "2x": "双倍（2x）",
+                        },
                     },
                     "Training Combat Timeout (s)": {"min": 30, "max": 900},
                 },

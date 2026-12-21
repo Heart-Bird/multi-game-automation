@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-21T22:06:00+08:00",
+  "updated_at": "2026-12-21T22:14:00+08:00",
   "game": {
     "id": "silver-palace",
     "name_zh": "白银之城",
@@ -321,18 +321,6 @@
       "steps": [
         {"task": "sp.start", "retry": 1, "config_overrides": {}},
         {
-          "task": "sp.daily",
-          "config_overrides": {
-            "Accept One Extra Column": true,
-            "Claim Pass Rewards": true,
-            "Claim Stage Plan Rewards": false
-          },
-          "implicit_legacy_preset": {
-            "Read Only (No Claim)": false,
-            "Claim Daily Rewards": true
-          }
-        },
-        {
           "task": "sp.target_training",
           "tool": "ok-spa",
           "title": "按培养目标清体力",
@@ -344,11 +332,25 @@
             "Training Claim Multiplier": "1x",
             "Training Combat Timeout (s)": 300
           }
+        },
+        {
+          "task": "AutoDailyTask",
+          "tool": "ok-spa",
+          "title": "一键日常",
+          "on_error": "continue",
+          "timeout_sec": 900,
+          "config_overrides": {
+            "Read Only (No Claim)": false,
+            "Accept One Extra Column": true,
+            "Claim Pass Rewards": true,
+            "Claim Stage Plan Rewards": false
+          }
         }
       ],
       "finally": ["sp.close"],
-      "effective_enabled_steps": ["城市地产收益", "城中漫游奖励", "侦探行令（纪事/行录）", "按培养目标清体力（sp.target_training）"],
+      "effective_enabled_steps": ["按培养目标清体力（sp.target_training）", "城市地产收益", "城中漫游奖励", "侦探行令（纪事/行录）"],
       "effective_disabled_steps": ["plan", "signin", "mail", "training"],
+      "order_note": "2026-12-21 22:11 用户界面把 sp.target_training 调到 AutoDailyTask 之前；该新顺序尚未实跑。sp.target_training 是 on_error=stop，失败时不会运行后面的一键日常。",
       "contains": ["sp.target_training"],
       "excludes": ["sp.coffee", "sp.cardgame"],
       "last_verified": {

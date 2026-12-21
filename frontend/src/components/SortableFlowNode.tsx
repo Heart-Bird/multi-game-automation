@@ -23,11 +23,16 @@ export function summarizeStepOverrides(step: FlowStep, template: NodeTemplate | 
   }
 
   for (const [k, v] of Object.entries(ov).slice(0, 3)) {
-    if (typeof v === 'boolean') tags.push(`${k}: ${v ? '开' : '关'}`)
-    else if (Array.isArray(v)) tags.push(`${k}: ${v.length}项`)
-    else tags.push(`${k}: ${String(v)}`)
+    const field = template?.fields?.find((item) => item.key === k)
+    // Config keys must stay unchanged for the task runner; only localize the card label.
+    const label = field?.label || (k === 'Claim Daily Rewards' ? '旧版日常奖励总开关（已弃用）' : k)
+    if (typeof v === 'boolean') tags.push(`${label}: ${v ? '开' : '关'}`)
+    else if (Array.isArray(v)) tags.push(`${label}: ${v.length}项`)
+    else if (typeof v === 'string' && field?.option_labels?.[v])
+      tags.push(`${label}: ${field.option_labels[v]}`)
+    else tags.push(`${label}: ${String(v)}`)
   }
-  if (keys.length > 3) tags.push(`+${keys.length - 3}项`)
+  if (keys.length > 3) tags.push(`另有 ${keys.length - 3} 项`)
   return tags
 }
 

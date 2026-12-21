@@ -1,6 +1,6 @@
-# 白银之城（Silver Palace）玩法与自动化记录
+﻿# 白银之城（Silver Palace）玩法与自动化记录
 
-> 维护快照：2026-12-21 22:06（Asia/Shanghai）
+> 维护快照：2026-12-21 22:14（Asia/Shanghai）
 > 结构化数据：[gameplay.json](gameplay.json)
 > 本机环境：简体中文 PC 客户端 1.0.0.36，1920×1080，Windows 子会话；OK-SPA v0.15.8
 >
@@ -126,15 +126,15 @@
 
 | Flow | 文件 | 有效步骤 | 最近验证 |
 |---|---|---|---|
-| 白银之城每日流程 | [flows/sp-daily.json](../../flows/sp-daily.json) | `sp.start` (retry 1) → `AutoDailyTask` → `sp.target_training` → finally `sp.close` | **2026-12-21 09:13 全流程 completed**（地产实领并返回；历练 3 场、90 体力） |
+| 白银之城每日流程 | [flows/sp-daily.json](../../flows/sp-daily.json) | `sp.start` (retry 1) → `sp.target_training` → `AutoDailyTask` → finally `sp.close` | **当前顺序尚未实跑**；最近一次全流程 completed 是 09:13 的旧顺序（地产实领并返回；历练 3 场、90 体力） |
 | 白银之城·红藤卡牌 | [flows/sp-cardgame.json](../../flows/sp-cardgame.json) | `sp.start` (`Enter Redvine=true`, retry 1, timeout 720) → `AutoCardGameTask` → finally `sp.close` | 2026-12-20 22:04/22:19 进行中/实领过奖励 |
 
 ### 每日流程的实际配置
 
-- `sp.daily` 经旧别名映射到 `AutoDailyTask`，默认预设覆盖 `Read Only (No Claim)=false`、`Claim Daily Rewards=true`。
-- 当前 Flow 额外覆盖：`Accept One Extra Column=true`、`Claim Pass Rewards=true`、`Claim Stage Plan Rewards=false`（2026-12-21 晚按用户要求打开侦探行令）。
+- 2026-12-21 22:11 用户在界面里把 `sp.target_training` 调到 `AutoDailyTask` 之前；当前保存顺序是 `sp.start → sp.target_training → AutoDailyTask → finally sp.close`，这个新顺序尚未完整实跑。`sp.target_training` 是 `on_error=stop`（失败中止），若它失败，后面的一键日常（含侦探行令）不会执行。
+- Flow 当前直接使用 `AutoDailyTask`（旧别名 `sp.daily` 仍可映射到它）。当前覆盖：`Read Only (No Claim)=false`、`Accept One Extra Column=true`、`Claim Pass Rewards=true`、`Claim Stage Plan Rewards=false`（2026-12-21 晚按用户要求打开侦探行令）。`Claim Daily Rewards` 已从本 Flow 覆盖中移除：OK-SPA v0.15.8 只把它当旧配置迁移键，实际领取由各步骤独立开关决定，它不再控制当前行为。
 - `AutoDailyTask` 内部实际运行的步骤是 **城市地产收益 + 城中漫游奖励 + 侦探行令（纪事/行录免费奖励）**；旁证日志 `Disabled daily steps: plan, signin, mail, training`。它内部的 `training` 步骤仍关闭。
-- `AutoDailyTask` 之后新增 **`sp.target_training`**（自定义节点 `SpCultivationStaminaTask`，在 `scripts/sp_ok_worker.py`）：打开培养目标 → 选第一个可见的普通历练来源 → 点击该分类 → 交给上游 `AutoTrainingTask` 执行。当前固定 `Training Mode=Until Stamina Runs Out`、`Training Claim Multiplier=1x`、`Training Combat Timeout (s)=300`，会真实消耗剩余体力，不做时段判断。
+- **`sp.target_training`**（自定义节点 `SpCultivationStaminaTask`，在 `scripts/sp_ok_worker.py`）：打开培养目标 → 选第一个可见的普通历练来源 → 点击该分类 → 交给上游 `AutoTrainingTask` 执行。当前固定 `Training Mode=Until Stamina Runs Out`、`Training Claim Multiplier=1x`、`Training Combat Timeout (s)=300`，会真实消耗剩余体力，不做时段判断。
 - **定时计划**：平台自带的 `schedules` 表里有 `sp-daily-2200`（白银之城每日流程（22:00）），每天 22:00 触发 `sp-daily`，七天全选、enabled、auto_start_twin=true、after_action=disconnect。节点里仍不做时段判断，晚间限制只由这个平台定时计划提供。
 - **不含**咖啡工坊、红藤卡牌、签到、邮件、阶段计划。
 - 2026-12-20 19:48 的旧步骤完整通过（`sp.start → AutoDailyTask → sp.close`）。12-20 23:18/23:27 曾出现 `AutoDailyTask` 城市地产 60 秒 MENU/HOME 不可读超时，导致当时整条流程未全绿；12-21 09:07 与 09:13 两次完整流程中**没有复现**，地产均实际领取并返回成功；**12-21 22:00 的首次定时计划运行中，地产 MENU 60 秒超时又复现**（同一轮漫游和侦探行令仍 completed，新清体力节点也 completed，所以 `AutoDailyTask` failed、整条 Flow 未全绿）。地产逻辑没有为这个历史问题改动，根因仍未确认；详见 §6。
