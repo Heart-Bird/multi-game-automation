@@ -26,6 +26,7 @@
   - 每日流程当前步骤：`sp.start → AutoDailyTask（城市地产 + 城中漫游）→ sp.target_training（按培养目标清体力）→ sp.close`。
     `sp.target_training` 会读取培养目标，选第一个可见的普通历练副本，交给 `AutoTrainingTask` 以 `Until Stamina Runs Out`、`1x` 真实消耗剩余体力（不做时段判断）。这是用户明确要求加入的；不要擅自改回关闭、改倍率或改变选本规则。
     侦探行令、阶段计划、咖啡、红藤仍不在每日流程里，不要擅自加回去。
+  - 平台原生「定时计划」已有 `sp-daily-2200`（白银之城每日流程（22:00））：每天 22:00（Asia/Shanghai 本地时间）、七天全选、enabled、`flow_id=sp-daily`、`auto_start_twin=true`、`after_action=disconnect`。它存在 `.tools/platform/platform.db`（不提交 git），`SchedulerService` 每 15 秒轮询一次；任务本身没有时间判断。要改时间/启停请改该平台的 schedules 记录，不要用 DSH 定时 prompt 代替。
   - `sp-cardgame` 的 `Claim Rewards` 已按用户要求设为 true（会消耗行程）；不要擅自改回 false。
     实际的行程扣除以游戏结算页为准：任务文档写 5，但本机 8/8 提示 OCR 到过「消耗：40」。
   - 自动历练：`sp.target_training` 已在 2026-12-21 09:13 的完整每日流程里实跑通过（3 场、1x、90 体力、回执核验、回世界 HUD）；09:07 首轮曾在战后奖励倍率页等 10 秒识别失败（0 消耗），重跑即通过。仍有偶发风险；若复现，先看 `%TEMP%\mga_sp_training_failure.png`，修它时优先在 `scripts/sp_ok_worker.py` 添加版本化补丁，不要直接改 `.tools`。当前已有 `training_flow._list_target` 的模板兜底（见知识库）；改前先读。
