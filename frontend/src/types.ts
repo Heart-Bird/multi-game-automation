@@ -5,6 +5,7 @@ export interface ConfigFieldSchema {
   default: any
   description: string
   options?: any[]
+  option_labels?: Record<string, string>
   sub_configs?: Record<string, string[]>
   min?: number
   max?: number
@@ -156,6 +157,30 @@ export interface ScheduleItem {
   after_action: 'keep' | 'disconnect' | 'stop'
   last_run_at: string | null
   last_run_id: string | null
+}
+
+export interface ApRestockRule {
+  item_id: number
+  name: string
+  stock: number | null
+  threshold: number
+  quantity: number
+  enabled: boolean
+  kiln: boolean
+}
+
+export interface ApRestockSnapshot {
+  revision: string
+  rules: ApRestockRule[]
+}
+
+export interface ApRestockSettings extends ApRestockSnapshot {
+  items: { id: number; name: string }[]
+  max_quantity: number
+}
+
+export type ApRestockUpdate = Pick<ApRestockRule, 'threshold' | 'quantity' | 'enabled' | 'kiln'> & {
+  revision: string
 }
 
 export interface PlatformSettings {

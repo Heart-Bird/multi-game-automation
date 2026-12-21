@@ -17,6 +17,23 @@ def ap_onetime_tasks(config, task_name=None):
     return tasks
 
 
+def run_home_harvest(task, add_seeds=False):
+    deposit = getattr(task, "_add_seeds", None)
+    if add_seeds and not callable(deposit):
+        raise RuntimeError("当前 OK-AP 版本不支持自动添加种子。")
+
+    claim = getattr(task, "claim", None)
+    if callable(claim):
+        result = claim()
+    else:
+        from src.home.harvest import claim_home
+
+        result = claim_home(task)
+    if result is False or not add_seeds:
+        return result
+    return deposit()
+
+
 def main():
     from nte_session import process_session_id, require_run_session
 
@@ -130,13 +147,9 @@ def main():
             install_home_order_fixes(task)
         native_run = task.run
         if call_claim:
-            if hasattr(task, "claim"):
-                native_run = task.claim
-            else:
-                from functools import partial
-                from src.home.harvest import claim_home
+            from functools import partial
 
-                native_run = partial(claim_home, task)
+            native_run = partial(run_home_harvest, task, overrides.get("自动添加种子") is True)
         ensure_before_run = task.should_ensure_main_on_start
         task.should_ensure_main_on_start = lambda: False
 

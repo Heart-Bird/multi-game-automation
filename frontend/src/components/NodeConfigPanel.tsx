@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { Play, Plus, RotateCcw, Save, Sliders, Wrench, X } from 'lucide-react'
 import { api } from '../api'
 import type { FlowStep, NodeTemplate } from '../types'
+import { ApRestockRules } from './ApRestockRules'
 import { DynamicSchemaForm } from './DynamicSchemaForm'
 
 interface Props {
@@ -200,12 +201,23 @@ export const NodeConfigPanel: React.FC<Props> = ({
       {/* Body */}
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-4">
         {tab === 'config' ? (
-          <DynamicSchemaForm
-            fields={template?.fields || []}
-            values={effectiveValues}
-            overrides={step.config_overrides || {}}
-            onChange={handleFieldChange}
-          />
+          <>
+            {template ? (
+              <DynamicSchemaForm
+                fields={template?.fields || []}
+                values={effectiveValues}
+                overrides={step.config_overrides || {}}
+                onChange={handleFieldChange}
+              />
+            ) : (
+              <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                任务目录里找不到此节点。可在工具页刷新任务列表。
+              </p>
+            )}
+            {step.tool === 'ok-ap' && step.task === 'HomeInventoryTask' && (
+              <ApRestockRules onToast={onToast} />
+            )}
+          </>
         ) : (
           <div className="space-y-3">
             {!isStandalone && (

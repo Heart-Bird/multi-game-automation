@@ -15,6 +15,7 @@ from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnec
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from app.api.ap_restock import router as ap_restock_router
 from app.core.events import event_bus
 from app.core.paths import FLOW_RUNS_DIR, FRONTEND_DIST_DIR, SERVER_PORT, SessionTarget, ensure_dirs
 from app.core.storage import storage
@@ -40,6 +41,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="多游戏自动化编排与分身控制台", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(WebAuthMiddleware)
+app.include_router(ap_restock_router)
 
 
 # -------------------- Health & Settings --------------------

@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Any
 
 
-CATALOG_SCHEMA = 1
+# Refresh catalogs built before the current mill worker compatibility fix.
+CATALOG_SCHEMA = 2
 
 
 def _safe(value: Any) -> Any:

@@ -42,7 +42,7 @@ def build_fields_schema(
         options = ctype.get("options")
         sub_configs = ctype.get("sub_configs")
 
-        if kind == "drop_down":
+        if kind == "drop_down" or (not kind and isinstance(raw_default, str) and isinstance(options, (list, tuple))):
             field_type = "select"
         elif kind == "multi_selection":
             field_type = "multi_select"
@@ -72,6 +72,9 @@ def build_fields_schema(
         }
         if isinstance(options, (list, tuple)):
             field["options"] = [safe_json(o) for o in options]
+        option_labels = ctype.get("option_labels")
+        if isinstance(option_labels, dict):
+            field["option_labels"] = {str(value): str(label) for value, label in option_labels.items()}
         if isinstance(sub_configs, dict):
             field["sub_configs"] = {
                 str(k): [str(item) for item in (v or [])]

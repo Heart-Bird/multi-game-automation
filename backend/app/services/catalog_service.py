@@ -24,7 +24,6 @@ from app.core.paths import (
     MAA_PETIT_NODE_CONFIGS_DIR,
     MAA_PETIT_PYTHON,
     OK_AP_APP_DIR,
-    OK_AP_CONFIGS_DIR,
     OK_AP_PYTHON,
     OK_AP_WORKING_DIR,
     OK_NTE_DIR,
@@ -265,6 +264,7 @@ def _nte_extra_nodes() -> list[dict[str, Any]]:
 
 
 def _ap_extra_nodes() -> list[dict[str, Any]]:
+    harvest_defaults = {"自动添加种子": False}
     return [
         {
             "id": "ok-ap:ap.start",
@@ -300,18 +300,30 @@ def _ap_extra_nodes() -> list[dict[str, Any]]:
             "task_key": "ap.harvest_only",
             "class_name": "HomeDailyTask",
             "title": "仅领取家园产出",
-            "description": "项目增强步骤：只执行家园建筑、牧场产出和奇波收取，不买种子。",
+            "description": "领取家园建筑、牧场产出和奇波，可在领取后将种子放入耕作小屋仓库。",
             "category": "custom",
-            "config_file": str(OK_AP_CONFIGS_DIR / "HomeDailyTask.json"),
-            "default_config": {},
+            "config_file": None,
+            "default_config": harvest_defaults,
             "saved_config": {},
-            "fields": [],
+            "fields": build_fields_schema(
+                harvest_defaults,
+                None,
+                {"自动添加种子": "收取产出后，进入耕作小屋的种子仓库并点击一键添加。"},
+            ),
             "default_timeout_sec": 600,
         },
     ]
 
 
 def _sp_extra_nodes() -> list[dict[str, Any]]:
+    start_defaults = {"Enter Redvine": False}
+    training_defaults = {
+        "Training Mode": "Until Stamina Runs Out",
+        "Training Runs": 3,
+        "Training Claim Multiplier": "1x",
+        "Training Combat Timeout (s)": 300,
+        "Dry Run": False,
+    }
     return [
         {
             "id": "ok-spa:sp.start",
@@ -322,9 +334,11 @@ def _sp_extra_nodes() -> list[dict[str, Any]]:
             "description": "恢复或快速启动白银之城，点击登录画面并等待游戏就绪（简体中文、16:9）。登录、公告或更新界面无法识别时会超时退出。",
             "category": "lifecycle",
             "config_file": None,
-            "default_config": {},
+            "default_config": start_defaults,
             "saved_config": {},
-            "fields": [],
+            "fields": build_fields_schema(
+                start_defaults, None, None, {"Enter Redvine": "登录后进入红藤秘弈"}
+            ),
             "default_timeout_sec": 420,
         },
         {
@@ -350,15 +364,40 @@ def _sp_extra_nodes() -> list[dict[str, Any]]:
             "description": "Esc → 待办事项 → 历练 → 培养目标，读取「培养还需获取资源」，选择首个可见的普通历练副本，再交给 AutoTrainingTask 自动进入、战斗并核对领奖。默认直到体力不足，1x；不买体力、不进采集区或周本。",
             "category": "custom",
             "config_file": None,
-            "default_config": {
-                "Training Mode": "Until Stamina Runs Out",
-                "Training Runs": 3,
-                "Training Claim Multiplier": "1x",
-                "Training Combat Timeout (s)": 300,
-                "Dry Run": False,
-            },
+            "default_config": training_defaults,
             "saved_config": {},
-            "fields": [],
+            "fields": build_fields_schema(
+                training_defaults,
+                {
+                    "Training Mode": {
+                        "type": "drop_down",
+                        "options": ["Until Stamina Runs Out", "Fixed Number of Runs"],
+                        "option_labels": {
+                            "Until Stamina Runs Out": "刷到体力不足",
+                            "Fixed Number of Runs": "固定次数",
+                        },
+                        "sub_configs": {"Fixed Number of Runs": ["Training Runs"]},
+                    },
+                    "Training Runs": {"min": 1, "max": 99},
+                    "Training Claim Multiplier": {
+                        "type": "drop_down",
+                        "options": ["Auto", "1x", "2x"],
+                        "option_labels": {"Auto": "自动选择"},
+                    },
+                    "Training Combat Timeout (s)": {"min": 30, "max": 900},
+                },
+                {
+                    "Training Claim Multiplier": "自动选择会优先用双倍结算，体力不足时改用单倍。",
+                    "Dry Run": "记录选中的副本，不进入副本或消耗体力。",
+                },
+                {
+                    "Training Mode": "历练模式",
+                    "Training Runs": "完成场数",
+                    "Training Claim Multiplier": "领奖倍率",
+                    "Training Combat Timeout (s)": "单场战斗超时（秒）",
+                    "Dry Run": "仅预览选本",
+                },
+            ),
             "default_timeout_sec": 1800,
         },
     ]

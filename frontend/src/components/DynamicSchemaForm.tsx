@@ -104,7 +104,7 @@ export const DynamicSchemaForm: React.FC<Props> = ({ fields, values, overrides, 
                   >
                     {field.options.map((opt) => (
                       <option key={String(opt)} value={String(opt)}>
-                        {String(opt)}
+                        {field.option_labels?.[String(opt)] ?? String(opt)}
                       </option>
                     ))}
                   </select>

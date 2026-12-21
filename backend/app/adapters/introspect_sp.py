@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 
-CATALOG_SCHEMA = 1
+CATALOG_SCHEMA = 2
 
 # Task categories used by the platform node library.  Trigger tasks are not
 # exposed as flow nodes: they are long-running pollers in the upstream app.
@@ -141,7 +141,8 @@ def _extract_task(
 
     if inst is None:
         raise RuntimeError("读取任务的显示名称及配置失败")
-    if getattr(inst, "visible", True) is False:
+    # AutoDailyTask is the executor behind the upstream Daily Tasks page.
+    if getattr(inst, "visible", True) is False and class_name != "AutoDailyTask":
         return None
 
     name = getattr(inst, "name", None) or getattr(cls, "TASK_NAME", None) or class_name
@@ -174,6 +175,18 @@ def _extract_task(
         str(k): translate(v) if isinstance(v, str) else v
         for k, v in cfg_desc.items()
     }
+
+    if class_name == "AutoDailyTask" and "Daily Plan Version" in default_cfg:
+        from src.daily_plan import DAILY_STEPS
+
+        daily_steps = {step.config_key: step for step in DAILY_STEPS if step.group != "training"}
+        default_cfg = {
+            key: value
+            for key, value in default_cfg.items()
+            if key in daily_steps or not cfg_type.get(key, {}).get("hidden")
+        }
+        labels.update({key: step.title_zh for key, step in daily_steps.items()})
+        descriptions.update({key: step.help_zh for key, step in daily_steps.items()})
 
     return {
         "class_name": class_name,

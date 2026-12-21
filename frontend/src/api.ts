@@ -1,4 +1,7 @@
 import type {
+  ApRestockSettings,
+  ApRestockSnapshot,
+  ApRestockUpdate,
   CatalogResponse,
   FlowDoc,
   FlowStep,
@@ -50,6 +53,17 @@ export const api = {
     req(`/api/v1/tools/${toolId}/tasks/${encodeURIComponent(taskKey)}/config`, {
       method: 'PUT',
       body: JSON.stringify({ values }),
+    }),
+
+  getApRestockRules: () => req<ApRestockSettings>('/api/v1/tools/ok-ap/home-restock'),
+  saveApRestockRule: (itemId: number, update: ApRestockUpdate) =>
+    req<ApRestockSnapshot>(`/api/v1/tools/ok-ap/home-restock/${itemId}`, {
+      method: 'PUT',
+      body: JSON.stringify(update),
+    }),
+  deleteApRestockRule: (itemId: number, revision: string) =>
+    req<ApRestockSnapshot>(`/api/v1/tools/ok-ap/home-restock/${itemId}?revision=${encodeURIComponent(revision)}`, {
+      method: 'DELETE',
     }),
 
   // Flows
