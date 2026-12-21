@@ -972,6 +972,17 @@ def _install_cultivation_stamina_task():
             self.config["Training Dungeon Category"] = category
             self.config[category] = dungeon
             result = super().run()
+            if not result:
+                # Keep the exact failing screen for versioned UI repairs.  This
+                # is local diagnostics only (no screenshot is committed).
+                try:
+                    import cv2
+                    frame = self.next_frame()
+                    if frame is not None:
+                        target = Path(os.environ.get("TEMP", ".")) / "mga_sp_training_failure.png"
+                        cv2.imwrite(str(target), frame)
+                except Exception:
+                    pass
             previous = str(self.info_get("Task Result") or "")
             self.info_set(
                 "Task Result",
