@@ -1,6 +1,6 @@
 ﻿# 白银之城（Silver Palace）玩法与自动化记录
 
-> 维护快照：2026-12-21 22:14（Asia/Shanghai）
+> 维护快照：2026-12-22 09:27（Asia/Shanghai）
 > 结构化数据：[gameplay.json](gameplay.json)
 > 本机环境：简体中文 PC 客户端 1.0.0.36，1920×1080，Windows 子会话；OK-SPA v0.15.8
 >
@@ -28,6 +28,7 @@
 3. 登录后有时先经过较长的加载；**必须等到大世界可交互**再交给后续任务，不能只看登录画面消失。
 4. 大世界 HUD 的稳定标记：左上角 **H** + 右上角 **Alt**（OCR 实测可读；右下角「功能轮盘 Tab」也有，但任务帧的 OCR 经常读不到）。
 5. 游戏出现「更新已完成，请重新启动游戏」时：点「确认」→ 等旧进程退出 → 让 `sp.start` 失败并依靠流程 `retry: 1` 重启。
+6. **小月卡奖励页**（2026-12-22 按 OK-SP 的公开文案加入，待本机实跑）：同时识别到「剩余天数」和唯一的「点击领取」或「点击空白区域关闭」才操作；领取页点「点击领取」，奖励展示页点「点击空白区域关闭」。每个按钮最多点 2 次、间隔至少 2.5 秒；第二次点击后 5 秒页面仍在就失败停止，不再盲点。看到主界面后还会再等 8 秒，检查有没有迟到的月卡弹窗。
 
 ### 主菜单与子页面
 
@@ -105,7 +106,7 @@
 - 入口/节点：`sp.target_training`，平台目录里显示「按培养目标清体力」；`scripts/sp_ok_worker.py` 里的 `SpCultivationStaminaTask` 继承上游 `AutoTrainingTask`。`catalog_service.py` 的 `_sp_extra_nodes` 注册了节点，worker 的 `main()` 把该 task key 映射到自定义类。
 - 流程：大世界 `Esc` → 待办事项（等顶部标签真正加载；只按 OCR 匹配「历练」会先命中左上角的面包屑，所以用全量 OCR 找 x>300 的页签）→ 点「历练」→ 左栏「培养目标」→ 等「培养还需获取资源」。
 - 选择：用 OK-SPA 自己的 `training_options.SUPPORTED_CATEGORIES` 生成普通历练副本名单（日常筹备/潜质探索/行装整顿/手法积累），从当前可见的缺料行中选**最靠上的**一个副本；「于采集区获取」「大世界击败…获取」和 `重案回顾` 不会进入候选。不改培养目标，沿用页面当前「仅显示当前危情等级所需材料」开关。
-- 交接：点左边的对应分类（如「日常筹备」）回到普通副本卡片页，把 `Training Dungeon Category` 和该分类下的副本名写入配置，然后调用父类 `AutoTrainingTask.run()`。当前每日 Flow 的覆盖值是 `Until Stamina Runs Out`、`1x`、`Training Combat Timeout (s)=300`，即每次 30、不买体力，直到不足以支付下一场。
+- 交接：点左边的对应分类（如「日常筹备」）回到普通副本卡片页，把 `Training Dungeon Category` 和该分类下的副本名写入配置，然后调用父类 `AutoTrainingTask.run()`。当前每日 Flow 的覆盖值是 `Until Stamina Runs Out`、`2x`（2026-12-22 上午用户在界面改了领奖倍率）、`Training Combat Timeout (s)=300`；每场按 2 倍账单结算、不买体力，直到不足以支付下一场。
 - 定时：任务自身没有时间判断；已在平台「定时计划」创建 `sp-daily-2200`，**每天 22:00（Asia/Shanghai）触发 `sp-daily`**，启用、七天全选、`auto_start_twin=true`、`after_action=disconnect`。该记录在平台本地 SQLite（`.tools/`，不提交），不是 Node/DSH 的提醒任务。
 - 本机已验证（2026-12-20 ~ 2026-12-21）：
   - dry-run `20261220-231602-d2575a35`：正确点中真实「历练」页签，选到「实战锻炼（日常筹备）」，不进入副本、不消耗体力。
@@ -134,7 +135,7 @@
 - 2026-12-21 22:11 用户在界面里把 `sp.target_training` 调到 `AutoDailyTask` 之前；当前保存顺序是 `sp.start → sp.target_training → AutoDailyTask → finally sp.close`，这个新顺序尚未完整实跑。`sp.target_training` 是 `on_error=stop`（失败中止），若它失败，后面的一键日常（含侦探行令）不会执行。
 - Flow 当前直接使用 `AutoDailyTask`（旧别名 `sp.daily` 仍可映射到它）。当前覆盖：`Read Only (No Claim)=false`、`Accept One Extra Column=true`、`Claim Pass Rewards=true`、`Claim Stage Plan Rewards=false`（2026-12-21 晚按用户要求打开侦探行令）。`Claim Daily Rewards` 已从本 Flow 覆盖中移除：OK-SPA v0.15.8 只把它当旧配置迁移键，实际领取由各步骤独立开关决定，它不再控制当前行为。
 - `AutoDailyTask` 内部实际运行的步骤是 **城市地产收益 + 城中漫游奖励 + 侦探行令（纪事/行录免费奖励）**；旁证日志 `Disabled daily steps: plan, signin, mail, training`。它内部的 `training` 步骤仍关闭。
-- **`sp.target_training`**（自定义节点 `SpCultivationStaminaTask`，在 `scripts/sp_ok_worker.py`）：打开培养目标 → 选第一个可见的普通历练来源 → 点击该分类 → 交给上游 `AutoTrainingTask` 执行。当前固定 `Training Mode=Until Stamina Runs Out`、`Training Claim Multiplier=1x`、`Training Combat Timeout (s)=300`，会真实消耗剩余体力，不做时段判断。
+- **`sp.target_training`**（自定义节点 `SpCultivationStaminaTask`，在 `scripts/sp_ok_worker.py`）：打开培养目标 → 选第一个可见的普通历练来源 → 点击该分类 → 交给上游 `AutoTrainingTask` 执行。当前保存 `Training Mode=Until Stamina Runs Out`、`Training Claim Multiplier=2x`（2026-12-22 上午用户改动）、`Training Combat Timeout (s)=300`，会真实消耗剩余体力，不做时段判断。
 - **定时计划**：平台自带的 `schedules` 表里有 `sp-daily-2200`（白银之城每日流程（22:00）），每天 22:00 触发 `sp-daily`，七天全选、enabled、auto_start_twin=true、after_action=disconnect。节点里仍不做时段判断，晚间限制只由这个平台定时计划提供。
 - **不含**咖啡工坊、红藤卡牌、签到、邮件、阶段计划。
 - 2026-12-20 19:48 的旧步骤完整通过（`sp.start → AutoDailyTask → sp.close`）。12-20 23:18/23:27 曾出现 `AutoDailyTask` 城市地产 60 秒 MENU/HOME 不可读超时，导致当时整条流程未全绿；12-21 09:07 与 09:13 两次完整流程中**没有复现**，地产均实际领取并返回成功；**12-21 22:00 的首次定时计划运行中，地产 MENU 60 秒超时又复现**（同一轮漫游和侦探行令仍 completed，新清体力节点也 completed，所以 `AutoDailyTask` failed、整条 Flow 未全绿）。地产逻辑没有为这个历史问题改动，根因仍未确认；详见 §6。
@@ -199,7 +200,7 @@
 
 ### 按培养目标 / 缺料清体力：实现状态与待验证项
 
-已实现并接入每日流程（2026-12-20）：`sp.target_training` 读取当前培养目标缺料页，选第一个可见的普通历练副本，交给 `AutoTrainingTask` 按 `1x` 一直跑到不足以支付下一场。每日流程本身没有时间判断——流程何时触发，就在何时消耗当时剩余体力；当前的触发时间由平台定时计划 `sp-daily-2200` 设为每天 22:00。
+已实现并接入每日流程（2026-12-20）：`sp.target_training` 读取当前培养目标缺料页，选第一个可见的普通历练副本，交给 `AutoTrainingTask` 按当前 Flow 的领奖倍率（2026-12-22 上午用户改为 `2x`）一直跑到不足以支付下一场。每日流程本身没有时间判断——流程何时触发，就在何时消耗当时剩余体力；当前的触发时间由平台定时计划 `sp-daily-2200` 设为每天 22:00。
 
 仍然需要决定/验证：
 

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-21T22:14:00+08:00",
+  "updated_at": "2026-12-22T09:26:00+08:00",
   "game": {
     "id": "silver-palace",
     "name_zh": "白银之城",
@@ -65,6 +65,13 @@
       "note": "任务帧 OCR 经常读不到「功能轮盘」，自动入口因此同时接受 H+Alt"
     },
     "world_update_prompt": "「更新已完成，请重新启动游戏」→ 点确认 → 等旧进程退出 → sp.start 失败并由 retry: 1 重启",
+    "monthly_card_prompt": {
+      "implemented": "2026-12-22 in SpStartTask",
+      "evidence": "upstream-doc wording + local code; not yet live-observed",
+      "signals": ["剩余天数", "唯一的 点击领取 或 点击空白区域关闭"],
+      "steps": ["确认月卡领取页后点 点击领取", "确认奖励展示页后点 点击空白区域关闭", "继续等待主界面，然后等 8 秒检查迟到弹窗"],
+      "limits": "每个按钮最多点 2 次（至少间隔 2.5 秒）；第二次后 5 秒仍在则失败停止，不盲点；有购买/支付/充值/续费/订阅/兑换等文字时不点"
+    },
     "main_menu": "大世界 Esc",
     "paths": {
       "city_estate": ["Esc", "城中动向", "地产", "城市地产"],
@@ -128,7 +135,7 @@
       "live_verified": true,
       "verified_scope": "dry-run 选择实战锻炼（日常筹备）；真实单步完成到 TrainingFlow.goto_list 并在体力不足 30 时安全 completed（0 场、0 消耗）；2026-12-21 09:13 每日流程内连续 3 场 1x、90 体力、回执全部核验并回世界 HUD",
       "not_verified_scope": "稳定性：2026-12-21 09:07 首轮在奖励倍率页等待 10 秒未识别（0 消耗），09:13 未改逻辑即通过；根因尚未确认",
-      "config": {"Training Mode": "Until Stamina Runs Out", "Training Claim Multiplier": "1x", "Training Combat Timeout (s)": 300, "time_schedule": "daily 22:00 via platform schedule sp-daily-2200; no in-task time check"},
+      "config": {"Training Mode": "Until Stamina Runs Out", "Training Claim Multiplier": "2x", "Training Combat Timeout (s)": 300, "time_schedule": "daily 22:00 via platform schedule sp-daily-2200; no in-task time check"},
       "scheduled": "platform schedule sp-daily-2200, daily 22:00, enabled",
       "selection": "training_options.SUPPORTED_CATEGORIES 内的普通历练副本，取当前可见缺料行里最靠上的一个；跳过采集区/大世界敌人/重案回顾；沿用仅显示当前危情等级开关",
       "compatibility": [
@@ -218,7 +225,7 @@
         "stability_note": "2026-12-21 09:07 首轮在战后奖励倍率页等待 10 秒识别失败（0 消耗）；09:13 未改逻辑重跑通过。失败时会保存 %TEMP%\\mga_sp_training_failure.png，若复现再查。",
         "flow_config": {
           "Training Mode": "Until Stamina Runs Out",
-          "Training Claim Multiplier": "1x",
+          "Training Claim Multiplier": "2x",
           "Training Combat Timeout (s)": 300
         },
         "selection": "读取培养目标缺料页；用 OK-SPA training_options.SUPPORTED_CATEGORIES 的普通历练名单过滤，取可见行中 y 坐标最小的一个；不选采集区/世界敌人/重案回顾",
@@ -329,7 +336,7 @@
           "config_overrides": {
             "Training Mode": "Until Stamina Runs Out",
             "Training Runs": 3,
-            "Training Claim Multiplier": "1x",
+            "Training Claim Multiplier": "2x",
             "Training Combat Timeout (s)": 300
           }
         },
@@ -350,7 +357,7 @@
       "finally": ["sp.close"],
       "effective_enabled_steps": ["按培养目标清体力（sp.target_training）", "城市地产收益", "城中漫游奖励", "侦探行令（纪事/行录）"],
       "effective_disabled_steps": ["plan", "signin", "mail", "training"],
-      "order_note": "2026-12-21 22:11 用户界面把 sp.target_training 调到 AutoDailyTask 之前；该新顺序尚未实跑。sp.target_training 是 on_error=stop，失败时不会运行后面的一键日常。",
+      "order_note": "2026-12-21 22:11 用户界面把 sp.target_training 调到 AutoDailyTask 之前，2026-12-22 上午又把领奖倍率改为 2x；该新顺序/倍率尚未实跑。sp.target_training 是 on_error=stop，失败时不会运行后面的一键日常。",
       "contains": ["sp.target_training"],
       "excludes": ["sp.coffee", "sp.cardgame"],
       "last_verified": {
@@ -435,7 +442,7 @@
     ]
   },
   "automation_files": [
-    {"path": "scripts/sp_ok_worker.py", "role": "无头任务包装器；SpStartTask 登录/更新提示/主界面/红藤入口；SpCultivationStaminaTask 读培养目标并交给 AutoTrainingTask；红藤、地产和历练的版本化兼容补丁"},
+    {"path": "scripts/sp_ok_worker.py", "role": "无头任务包装器；SpStartTask 登录/更新提示/小月卡奖励/主界面/红藤入口；SpCultivationStaminaTask 读培养目标并交给 AutoTrainingTask；红藤、地产和历练的版本化兼容补丁"},
     {"path": "scripts/sp_quick_launch.py", "role": "子会话内快速启动助手；只认当前会话进程，保持握手共享内存存活"},
     {"path": "scripts/sp_quick_launch_legacy.py", "role": "v0.15.1 直接启动握手实现；v0.15.8 官方启动器 UI 路径不适合子会话，故固定使用此实现"},
     {"path": "scripts/sp_session.py", "role": "当前子会话的白银之城进程/窗口辅助"},
@@ -450,6 +457,7 @@
     "阶段计划：游戏 1.0.0.36 菜单模板识别不到入口，当前每日流程关闭；侦探行令曾同样失败，12-21 晚重新打开后 22:00 定时运行页面识别通过，但两个 tab 都无红点（nothing_ready），实际点击一键收取未验证",
     "红藤：点击「任意处继续」前的变暗提示层会让手牌识别为 0；需先关闭",
     "登录后不能只看登录画面消失，必须等到 H+Alt 主界面可读",
+    "小月卡奖励页处理于 2026-12-22 加入（按 OK-SP 的公开文案，含两次上限），尚未在本机实际遇到月卡弹窗验证",
     "OK-SPA v0.15.8 的 quick_launch 改为操作官方启动器 UI，必须保留本仓库 legacy 直接启动实现",
     "咖啡工坊 v0.15.8 自动入口未在本机实跑",
     "红藤领奖提示实见「消耗：40」，与上游文档「每次 5」不一致，需以游戏界面核对实际行程扣除",

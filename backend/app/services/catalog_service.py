@@ -331,7 +331,7 @@ def _sp_extra_nodes() -> list[dict[str, Any]]:
             "task_key": "sp.start",
             "class_name": "SpStartTask",
             "title": "打开白银之城（登录并进入游戏）",
-            "description": "恢复或快速启动白银之城，点击登录画面并等待游戏就绪（简体中文、16:9）。登录、公告或更新界面无法识别时会超时退出。",
+            "description": "恢复或快速启动白银之城，点击登录画面并等待游戏就绪（简体中文、16:9）。如出现小月卡奖励页，先点击领取并关闭奖励展示页，再确认主界面。登录、公告或更新界面无法识别时会超时退出。",
             "category": "lifecycle",
             "config_file": None,
             "default_config": start_defaults,

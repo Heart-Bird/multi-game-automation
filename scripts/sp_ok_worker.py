@@ -364,7 +364,10 @@ def _install_start_task():
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
             self.name = "打开白银之城"
-            self.description = "恢复或启动游戏窗口，点击登录画面并等待进入游戏（简体中文、16:9）。"
+            self.description = (
+                "恢复或启动游戏窗口，点击登录画面并等待进入游戏（简体中文、16:9）。"
+                "如有小月卡奖励页，会先领取并关闭奖励展示页。"
+            )
             self.default_config.update({"Enter Redvine": False})
             self.config_description.update({
                 "Enter Redvine": "启动并登录游戏后，自动进入红藤秘弈界面。",
@@ -543,10 +546,51 @@ def _install_start_task():
                 self.info_set("Task Result", "已确认游戏主界面。")
             return True
 
+        def _monthly_card_action(self, frame):
+            """Return (kind, box) when a small-monthly-card reward page is confirmed."""
+            try:
+                boxes = self.ocr(threshold=0.45, frame=frame) or []
+            except TaskDisabledException:
+                raise
+            except Exception:
+                return None
+            rows = []
+            for box in boxes:
+                name = "".join(str(getattr(box, "name", "") or "").split())
+                if name:
+                    rows.append((name, box))
+            names = [name for name, _ in rows]
+            # The post-claim reward page keeps the same artwork and
+            # "剩余天数" as the claim page, so the footer is the discriminator.
+            if not any("剩余天数" in name for name in names):
+                return None
+            if any(
+                word in name
+                for name in names
+                for word in (
+                    "购买", "支付", "充值", "续费", "订阅", "扣除", "消耗",
+                    "兑换", "解锁", "重新挑战", "选择奖励", "放弃",
+                )
+            ):
+                return None
+            if any("点击空白处继续" in name for name in names):
+                return None
+            choices = [
+                ("claim", [box for name, box in rows if "点击领取" in name]),
+                ("close", [box for name, box in rows if "点击空白区域关闭" in name]),
+            ]
+            buttons = [(kind, hits) for kind, hits in choices if hits]
+            if len(buttons) != 1 or len(buttons[0][1]) != 1:
+                return None
+            return buttons[0][0], buttons[0][1][0]
+
         def _wait_world_hud(self, timeout=240.0):
             deadline = time.monotonic() + timeout
             last_focus = 0.0
             last_log = 0.0
+            world_since = None
+            monthly_attempts = {"claim": 0, "close": 0}
+            monthly_last_click = 0.0
             while time.monotonic() < deadline:
                 if self.exit_is_set():
                     raise TaskDisabledException()
@@ -556,6 +600,37 @@ def _install_start_task():
                     last_focus = now
                 self._handle_update_restart()
                 frame = self.next_frame()
+                if frame is not None:
+                    card = self._monthly_card_action(frame)
+                    if card is not None:
+                        # A late card can arrive just as the HUD grace ends.
+                        # Leave enough bounded time for claim + close retries.
+                        deadline = max(deadline, time.monotonic() + 30.0)
+                        kind, box = card
+                        label = "点击领取" if kind == "claim" else "点击空白区域关闭"
+                        if now - monthly_last_click >= 2.5:
+                            if monthly_attempts[kind] >= 2:
+                                if now - monthly_last_click >= 5.0:
+                                    raise RuntimeError(
+                                        "小月卡" + label + "页点击两次后仍在，"
+                                        "已停止重复点击，请手动核对。"
+                                    )
+                            else:
+                                self.click_box(box, after_sleep=0.5)
+                                monthly_attempts[kind] += 1
+                                monthly_last_click = time.monotonic()
+                                world_since = None
+                                self.info_set(
+                                    "Task Result",
+                                    "检测到小月卡奖励页，已点击" + label + "。",
+                                )
+                                self.log_info(
+                                    "检测到小月卡奖励页，已点击" + label + "。",
+                                    notify=False,
+                                )
+                                continue
+                        self.sleep(0.8)
+                        continue
                 boxes = []
                 if frame is not None:
                     try:
@@ -568,7 +643,7 @@ def _install_start_task():
                     except Exception:
                         boxes = []
                 names = [str(getattr(box, "name", "")) for box in boxes]
-                if now - last_log >= 5:
+                if now - last_log >= 5 and world_since is None:
                     shape = (
                         f"{frame.shape[1]}x{frame.shape[0]}"
                         if frame is not None else "None"
@@ -580,9 +655,22 @@ def _install_start_task():
                         notify=False,
                     )
                     last_log = now
-                if "功能轮盘" in names or ("Alt" in names and "H" in names):
-                    self.sleep(1.5)
-                    return
+                hud = "功能轮盘" in names or ("Alt" in names and "H" in names)
+                if hud:
+                    # Match ok-sp's 8-second world grace: the login overlay or
+                    # monthly card can arrive shortly after the HUD is readable.
+                    if world_since is None:
+                        world_since = time.monotonic()
+                        deadline = max(deadline, world_since + 8.0)
+                        self.log_info(
+                            "已看到主界面，等待 8 秒确认没有迟到的月卡提示。",
+                            notify=False,
+                        )
+                    elif time.monotonic() - world_since >= 8.0:
+                        self.sleep(1.5)
+                        return
+                else:
+                    world_since = None
                 self.sleep(0.8)
             raise RuntimeError(
                 "登录后未检测到游戏主界面（功能轮盘），暂不能交给后续任务。"
