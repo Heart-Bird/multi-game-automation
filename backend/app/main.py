@@ -180,6 +180,17 @@ def api_stop_active_run(target: SessionTarget = "twin"):
     return run_service.stop_active_run(target)
 
 
+@app.put("/api/v1/runs/{run_id}/pause")
+def api_set_run_paused(run_id: str, payload: dict[str, Any]):
+    paused = payload.get("paused")
+    if type(paused) is not bool:
+        raise HTTPException(status_code=422, detail="paused 必须为布尔值。")
+    try:
+        return run_service.set_run_paused(run_id, paused)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @app.get("/api/v1/runs/{run_id}")
 def api_get_run(run_id: str):
     try:

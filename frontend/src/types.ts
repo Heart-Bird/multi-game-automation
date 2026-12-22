@@ -91,6 +91,7 @@ export interface RunRecord {
   flow_name: string
   trigger: string
   status: 'running' | 'completed' | 'failed' | 'cancelled'
+  pause_state?: 'running' | 'pausing' | 'paused'
   started_at: string
   finished_at: string | null
   log_dir: string | null

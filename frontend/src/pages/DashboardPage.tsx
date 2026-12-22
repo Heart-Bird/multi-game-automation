@@ -215,7 +215,9 @@ export const DashboardPage: React.FC<Props> = ({
             </span>
           </div>
           <div className="mt-4 text-base font-bold text-slate-900 dark:text-white">
-            {activeRun ? '正在运行' : '空闲中'}
+            {activeRun?.pause_state === 'paused' ? '已暂停'
+              : activeRun?.pause_state === 'pausing' ? '正在暂停'
+                : activeRun ? '正在运行' : '空闲中'}
           </div>
           <div className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400">
             {activeRun ? `${SESSION_LABELS[runTarget]} · ${activeRun.flow_name}` : `选择下方流程，在${SESSION_LABELS[runTarget]}启动`}

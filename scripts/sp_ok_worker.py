@@ -1166,6 +1166,9 @@ def main() -> int:
         tracker.start()
         try:
             task, _ = runtime.get_task(target_key)
+            from flow_pause_hooks import install_ok_pause
+
+            install_ok_pause(task.executor, stop_path)
             task.config = dict(task.config or task.default_config or {})
             if overrides:
                 task.config.update(overrides)

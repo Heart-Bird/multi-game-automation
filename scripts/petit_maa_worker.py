@@ -356,8 +356,13 @@ def _run_maa_task(task_key: str, overrides: dict[str, Any], stop_flag: Path | No
 
     client = AgentClient()
     client.bind(resource)
+    agent_entry = (
+        [str(Path(__file__).with_name("flow_pause_hooks.py"))]
+        if stop_flag and os.environ.get("MGA_FLOW_RUN_DIR")
+        else ["-m", "maapetit.agent"]
+    )
     agent_proc = subprocess.Popen(
-        [sys.executable, "-u", "-m", "maapetit.agent", client.identifier],
+        [sys.executable, "-u", *agent_entry, client.identifier],
         cwd=str(MAAPETIT_DIR),
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,

@@ -18,6 +18,11 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 SCRIPTS_DIR = PROJECT_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
+BACKEND_DIR = PROJECT_ROOT / "backend"
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from app.core.flow_pause import FlowPause, StepTimeout
 
 OK_NTE_DIR = PROJECT_ROOT / ".tools" / "OK-NTE"
 OK_NTE_PYTHON = OK_NTE_DIR / "venv" / "Scripts" / "python.exe"
@@ -56,7 +61,9 @@ def run_builtin_step(step: dict[str, Any], stop_flag: Path, settings: dict[str, 
     if task == "sys.wait":
         seconds = max(0, int(cfg.get("等待秒数", 10)))
         end = time.monotonic() + seconds
+        control = FlowPause(stop_flag.parent)
         while time.monotonic() < end:
+            end += control.wait(stop_flag.is_file)
             if check_stop(stop_flag):
                 return "cancelled", "等待过程中已请求停止。"
             time.sleep(min(0.5, max(0.05, end - time.monotonic())))
@@ -90,13 +97,13 @@ def run_builtin_step(step: dict[str, Any], stop_flag: Path, settings: dict[str, 
                 stderr=subprocess.STDOUT,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
-            deadline = time.monotonic() + timeout if timeout else None
+            deadline = StepTimeout(timeout or None, stop_flag.parent)
             while proc.poll() is None:
                 if check_stop(stop_flag):
                     proc.kill()
                     proc.wait()
                     return "cancelled", "自定义命令已停止。"
-                if deadline and time.monotonic() > deadline:
+                if deadline.expired():
                     proc.kill()
                     proc.wait()
                     return "failed", f"自定义命令超过 {timeout} 秒超时。"
@@ -174,7 +181,7 @@ def run_nte_step(
             stderr=subprocess.STDOUT,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-        deadline = time.monotonic() + timeout if timeout else None
+        deadline = StepTimeout(timeout or None, stop_flag.parent)
         timed_out = False
         cancelled = False
         while proc.poll() is None:
@@ -187,7 +194,7 @@ def run_nte_step(
                     proc.kill()
                     proc.wait()
                 break
-            if deadline and time.monotonic() > deadline:
+            if deadline.expired():
                 timed_out = True
                 step_stop.touch()
                 try:
@@ -354,7 +361,7 @@ class ApSessionRuntime:
                 stderr=subprocess.STDOUT,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
-            deadline = time.monotonic() + timeout if timeout else None
+            deadline = StepTimeout(timeout or None, stop_flag.parent)
             timed_out = False
             cancelled = False
             result_seen_at = None
@@ -368,7 +375,7 @@ class ApSessionRuntime:
                         proc.kill()
                         proc.wait()
                     break
-                if deadline and time.monotonic() > deadline:
+                if deadline.expired():
                     timed_out = True
                     step_stop.touch()
                     try:
@@ -541,7 +548,7 @@ class SpSessionRuntime:
                 stderr=subprocess.STDOUT,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
-            deadline = time.monotonic() + timeout if timeout else None
+            deadline = StepTimeout(timeout or None, stop_flag.parent)
             timed_out = False
             cancelled = False
             while proc.poll() is None:
@@ -554,7 +561,7 @@ class SpSessionRuntime:
                         proc.kill()
                         proc.wait()
                     break
-                if deadline and time.monotonic() > deadline:
+                if deadline.expired():
                     timed_out = True
                     step_stop.touch()
                     try:
@@ -627,7 +634,7 @@ class PetitSessionRuntime:
                 stderr=subprocess.STDOUT,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
-            deadline = None if timeout is None else (time.monotonic() + timeout + 15)
+            deadline = StepTimeout(None if timeout is None else timeout + 15, stop_flag.parent)
             while proc.poll() is None:
                 if check_stop(stop_flag):
                     # Let worker notice MAA_STOP_FLAG gracefully before hard kill
@@ -637,7 +644,7 @@ class PetitSessionRuntime:
                     if proc.poll() is None:
                         proc.kill()
                     return "cancelled", "已停止运行。"
-                if deadline is not None and time.monotonic() > deadline:
+                if deadline.expired():
                     proc.kill()
                     return "failed", f"MaaPetit 单项运行超过 {timeout} 秒，详见 {log_path.name}。"
                 time.sleep(0.4)
@@ -657,6 +664,8 @@ def main() -> int:
     run_dir = Path(plan["run_dir"]).resolve()
     run_dir.mkdir(parents=True, exist_ok=True)
     stop_flag = run_dir / "run.stop"
+    control = FlowPause(run_dir)
+    os.environ["MGA_FLOW_RUN_DIR"] = str(run_dir)
     summary_file = run_dir / "flow.json"
     settings = plan.get("settings") or {}
 
@@ -734,6 +743,10 @@ def main() -> int:
         max_retries = max(0, int(step.get("retry", 0)))
         status, detail = "failed", ""
         for attempt in range(1, max_retries + 2):
+            control.wait(stop_flag.is_file)
+            if phase != "finally" and check_stop(stop_flag):
+                status, detail = "cancelled", "已请求停止。"
+                break
             record["attempts"] = attempt
             record["status"] = "running"
             record["detail"] = f"第 {attempt} 次执行中..." if max_retries > 0 else "执行中..."
@@ -754,6 +767,8 @@ def main() -> int:
                     status, detail = "failed", f"不支持的工具类型：{tool}"
             except Exception as exc:
                 status, detail = "failed", str(exc) or type(exc).__name__
+            finally:
+                control.acknowledgement.unlink(missing_ok=True)
 
             if status not in INCOMPLETE or status == "cancelled" or attempt > max_retries:
                 break
@@ -773,11 +788,14 @@ def main() -> int:
             if st == "cancelled" or (st in INCOMPLETE and s.get("on_error") == "stop"):
                 halted = True
     finally:
+        control.wait(stop_flag.is_file)
+        control.finalizing.touch()
+        control.wait(stop_flag.is_file)
         for s in cleanup:
             exec_one(s, "finally", blocked=False)
 
     final_status = "completed"
-    if any(r["status"] == "cancelled" for r in outcomes):
+    if check_stop(stop_flag) or any(r["status"] == "cancelled" for r in outcomes):
         final_status = "cancelled"
     elif any(r["status"] in INCOMPLETE for r in outcomes):
         final_status = "failed"

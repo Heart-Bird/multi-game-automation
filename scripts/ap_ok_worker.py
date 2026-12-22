@@ -167,6 +167,9 @@ def main():
 
     try:
         task, _ = runtime.get_task(name)
+        from flow_pause_hooks import install_ok_pause
+
+        install_ok_pause(task.executor, stop)
         if name == "HomeOrderTask" and hasattr(task, "_read_catalog"):
             from ap_home_orders import install_home_order_fixes
             install_home_order_fixes(task)

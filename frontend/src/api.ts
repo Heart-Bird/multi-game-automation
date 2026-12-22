@@ -82,6 +82,11 @@ export const api = {
   getRun: (id: string) => req<RunRecord>(`/api/v1/runs/${encodeURIComponent(id)}`),
   startRun: (payload: { flow_id?: string; single_step?: Partial<FlowStep>; inline_flow?: Partial<FlowDoc>; target?: SessionTarget }) =>
     req<RunRecord>('/api/v1/runs', { method: 'POST', body: JSON.stringify(payload) }),
+  setRunPaused: (runId: string, paused: boolean) =>
+    req<RunRecord>(`/api/v1/runs/${encodeURIComponent(runId)}/pause`, {
+      method: 'PUT',
+      body: JSON.stringify({ paused }),
+    }),
   stopRun: (target: SessionTarget = 'twin') =>
     req<{ ok: boolean; message: string }>(`/api/v1/runs/stop?target=${target}`, { method: 'POST' }),
   getRunLog: (runId: string, filename: string) =>

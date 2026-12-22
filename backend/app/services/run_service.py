@@ -13,6 +13,7 @@ from uuid import uuid4
 import httpx
 
 from app.core.events import event_bus
+from app.core.flow_pause import FlowPause
 from app.core.paths import FLOW_RUNS_DIR, SESSION_LABELS, SessionTarget, ensure_dirs
 from app.core.storage import storage, utc_now_iso
 from app.services.catalog_service import catalog_service
@@ -105,6 +106,7 @@ class RunService:
                 "name": flow_doc["name"],
                 "target": target,
                 "after_action": after_action,
+                "pause_supported": True,
                 "run_dir": str(run_dir),
                 "steps": flow_doc.get("steps") or [],
                 "finally": flow_doc.get("finally") or [],
@@ -123,6 +125,7 @@ class RunService:
             )
             self._active_run_ids[target] = run_id
 
+        run_record = self._with_pause_state(run_record)
         event_bus.emit_sync("run.updated", run_record)
         threading.Thread(
             target=self._execute_thread,
@@ -204,6 +207,8 @@ class RunService:
 
             cursor = 0
             failures = 0
+            control = FlowPause(run_dir)
+            last_pause_state = None
             while True:
                 time.sleep(0.5)
                 try:
@@ -236,7 +241,8 @@ class RunService:
                             if not replaced:
                                 steps_state.append(rec)
                             updated = storage.update_run(run_id, steps=steps_state)
-                            event_bus.emit_sync("run.updated", updated)
+                            if updated:
+                                event_bus.emit_sync("run.updated", self._with_pause_state(updated))
                             if etype == "step_retry":
                                 event_bus.emit_sync("run.log", {"run_id": run_id, "line": f"[{rec['title']}] {ev.get('detail', '')}"})
                     elif etype == "flow_done":
@@ -245,6 +251,13 @@ class RunService:
                             steps_state = ev["steps"]
                     elif etype == "log":
                         event_bus.emit_sync("run.log", {"run_id": run_id, "line": ev.get("line", "")})
+
+                pause_state = control.state()
+                if pause_state != last_pause_state:
+                    last_pause_state = pause_state
+                    updated = storage.get_run(run_id)
+                    if updated:
+                        event_bus.emit_sync("run.updated", self._with_pause_state(updated))
 
                 if payload.get("done"):
                     if final_status == "failed" and payload.get("exit_code") == 0:
@@ -287,6 +300,39 @@ class RunService:
                 if error_msg:
                     summary_lines.append(f"异常：{error_msg}")
                 _send_dingtalk(settings["dingtalk_webhook"], "\n".join(summary_lines))
+
+    @staticmethod
+    def _with_pause_state(run: dict[str, Any]) -> dict[str, Any]:
+        if run["status"] == "running" and run.get("log_dir") and run["plan"].get("pause_supported"):
+            folder = Path(run["log_dir"])
+            if not (folder / "run.stop").exists():
+                return {**run, "pause_state": FlowPause(folder).state()}
+        return run
+
+    def set_run_paused(self, run_id: str, paused: bool) -> dict[str, Any]:
+        with self._lock:
+            if run_id not in self._active_run_ids.values():
+                raise RuntimeError("此流程已经结束。")
+            run = storage.get_run(run_id)
+            if not run or not run.get("log_dir"):
+                raise RuntimeError("找不到流程运行目录。")
+            if run["status"] != "running":
+                raise RuntimeError("此流程已经结束。")
+            folder = Path(run["log_dir"])
+            if (folder / "run.stop").exists():
+                raise RuntimeError("此流程正在停止。")
+            if not run["plan"].get("pause_supported"):
+                raise RuntimeError("此流程启动时的执行器尚未支持暂停。")
+            control = FlowPause(folder)
+            if paused and control.finalizing.exists():
+                raise RuntimeError("流程已进入收尾步骤。")
+            control.set_requested(paused)
+            if paused and control.finalizing.exists() and control.state() != "paused":
+                control.set_requested(False)
+                raise RuntimeError("流程已进入收尾步骤。")
+            updated = self._with_pause_state(run)
+        event_bus.emit_sync("run.updated", updated)
+        return updated
 
     def stop_active_run(self, target: SessionTarget = "twin") -> dict[str, Any]:
         run_id = self.active_run_ids[target]
@@ -343,7 +389,7 @@ class RunService:
                     continue
         merged = db_runs + legacy
         merged.sort(key=lambda r: r["started_at"], reverse=True)
-        return merged[:limit]
+        return [self._with_pause_state(run) for run in merged[:limit]]
 
     def get_run_detail(self, run_id: str) -> dict[str, Any]:
         run = storage.get_run(run_id)
@@ -375,7 +421,7 @@ class RunService:
                     screenshots.append(str(img.relative_to(log_dir)).replace("\\", "/"))
         run["log_files"] = logs
         run["screenshots"] = sorted(screenshots)[:60]
-        return run
+        return self._with_pause_state(run)
 
     def read_log_file(self, run_id: str, filename: str, tail_bytes: int = 120000) -> str:
         log_dir = (FLOW_RUNS_DIR / run_id).resolve()

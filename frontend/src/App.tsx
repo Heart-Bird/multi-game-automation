@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { Activity, LogOut, Monitor, Moon, Package, Sparkles, Square, Sun, Workflow } from 'lucide-react'
+import { Activity, LogOut, Monitor, Moon, Package, Pause, Play, Sparkles, Square, Sun, Workflow } from 'lucide-react'
 import { api, wsUrl } from './api'
 import { DashboardPage } from './pages/DashboardPage'
 import { FlowsPage } from './pages/FlowsPage'
@@ -32,6 +32,7 @@ export default function App() {
   const [runs, setRuns] = useState<RunRecord[]>([])
   const [runTarget, setRunTarget] = useState<SessionTarget>('twin')
   const [activeRunIds, setActiveRunIds] = useState<Record<SessionTarget, string | null>>({ twin: null, desktop: null })
+  const [pauseBusy, setPauseBusy] = useState<Record<SessionTarget, boolean>>({ twin: false, desktop: false })
   const [logsByRun, setLogsByRun] = useState<Record<string, string[]>>({})
   const activeRunId = activeRunIds[runTarget]
   const [twin, setTwin] = useState<TwinStatus | null>(null)
@@ -56,6 +57,22 @@ export default function App() {
       setToast((cur) => (cur?.msg === msg ? null : cur))
     }, 3000)
   }, [])
+
+  const toggleRunPause = async (target: SessionTarget, run: RunRecord) => {
+    setPauseBusy((previous) => ({ ...previous, [target]: true }))
+    try {
+      const updated = await api.setRunPaused(run.id, run.pause_state === 'running')
+      setRuns((previous) => previous.map((item) => {
+        if (item.id !== updated.id || item.status !== 'running') return item
+        if (updated.pause_state === 'pausing' && item.pause_state === 'paused') return item
+        return { ...item, ...updated }
+      }))
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '切换暂停状态失败', true)
+    } finally {
+      setPauseBusy((previous) => ({ ...previous, [target]: false }))
+    }
+  }
 
   const refreshRuns = useCallback(async () => {
     try {
@@ -127,6 +144,7 @@ export default function App() {
     const connect = () => {
       if (disposed) return
       ws = new WebSocket(wsUrl('/ws/events'))
+      ws.onopen = () => { void refreshRuns() }
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data)
@@ -177,7 +195,7 @@ export default function App() {
       clearTimeout(timer)
       ws?.close()
     }
-  }, [refreshToolsAndCatalog])
+  }, [refreshRuns, refreshToolsAndCatalog])
 
   const navItems: { id: NavTab; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'dashboard', label: '总览', icon: <Activity className="h-4 w-4" /> },
@@ -295,16 +313,36 @@ export default function App() {
                 </select>
               </label>
             )}
-            {(['twin', 'desktop'] as const).map((target) => activeRunIds[target] && (
-              <button
-                key={target}
-                onClick={() => api.stopRun(target).then((r) => showToast(r.message, !r.ok)).catch((err) => showToast(err.message, true))}
-                className="flex items-center gap-1.5 rounded-xl bg-rose-500 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-rose-600"
-              >
-                <Square className="h-3 w-3 fill-current" />
-                停止{SESSION_LABELS[target]}任务
-              </button>
-            ))}
+            {(['twin', 'desktop'] as const).map((target) => {
+              const activeId = activeRunIds[target]
+              if (!activeId) return null
+              const active = runs.find((run) => run.id === activeId)
+              const pauseState = active?.pause_state
+              const session = SESSION_LABELS[target]
+              return (
+                <div key={target} className="flex items-center gap-1.5">
+                  {active && pauseState && (
+                    <button
+                      type="button"
+                      disabled={pauseBusy[target]}
+                      onClick={() => void toggleRunPause(target, active)}
+                      className="flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                    >
+                      {pauseState === 'running' ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+                      {pauseState === 'pausing' ? `${session}正在暂停 · 取消` : `${pauseState === 'paused' ? '继续' : '暂停'}${session}任务`}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => api.stopRun(target).then((r) => showToast(r.message, !r.ok)).catch((err) => showToast(err.message, true))}
+                    className="flex items-center gap-1.5 rounded-xl bg-rose-500 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-rose-600"
+                  >
+                    <Square className="h-3 w-3 fill-current" />
+                    停止{session}任务
+                  </button>
+                </div>
+              )
+            })}
             <button
               onClick={() => setDark((v) => !v)}
               title={dark ? '切换明亮浅色主题' : '切换柔和深色主题'}

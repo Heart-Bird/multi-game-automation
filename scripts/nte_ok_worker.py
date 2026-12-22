@@ -109,6 +109,9 @@ def main() -> int:
     try:
         card_name = special_map.get(task_key, "NteGenericStep")
         task, _ = runtime.get_task(card_name)
+        from flow_pause_hooks import install_ok_pause
+
+        install_ok_pause(task.executor, stop_path)
         tracker = Thread(target=watch, daemon=True)
         tracker.start()
         runtime.run_task(task, exit_after=False)
