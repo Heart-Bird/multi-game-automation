@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-24T23:22:00+08:00",
+  "updated_at": "2026-12-24T23:38:00+08:00",
   "game": {
     "id": "silver-palace",
     "name_zh": "白银之城",
@@ -357,14 +357,14 @@
       "finally": ["sp.close"],
       "effective_enabled_steps": ["按培养目标清体力（sp.target_training）", "城市地产收益", "城中漫游奖励", "侦探行令（纪事/行录）"],
       "effective_disabled_steps": ["plan", "signin", "mail", "training"],
-      "order_note": "2026-12-21 22:11 用户界面把 sp.target_training 调到 AutoDailyTask 之前，2026-12-22 上午又把领奖倍率改为 2x；该新顺序/倍率尚未实跑。sp.target_training 是 on_error=stop，失败时不会运行后面的一键日常。",
+      "order_note": "2026-12-21 22:11 用户界面把 sp.target_training 调到 AutoDailyTask 之前，2026-12-22 用户又把领奖倍率改为 2x；2026-12-24 23:25–23:37 该顺序/倍率连续 3 次全流程 completed（232538、233034、233400）。sp.target_training 是 on_error=stop，失败时不会运行后面的一键日常。",
       "contains": ["sp.target_training"],
       "excludes": ["sp.coffee", "sp.cardgame"],
       "last_verified": {
-        "date": "2026-12-21",
-        "run_id": "20261221-220012-0a1cad9d",
-        "result": "Claim Pass Rewards=true 后首次 22:00 定时运行：sp.start/sp.close completed；AutoDailyTask failed（城市地产 MENU 60s 超时），但城中漫游 completed、Detective Pass rewards=completed 且 pass=nothing_ready；sp.target_training completed（无可见普通来源，跳过）；整条未全绿",
-        "last_complete_run_id": "20261221-091319-97fb1e47（旧配置，Claim Pass Rewards=false）"
+        "date": "2026-12-24",
+        "run_id": "20261224-232538-7a9dcb44",
+        "result": "HUD 修复后连续 3 次全流程 completed：首轮 sp.start completed；sp.target_training 选实战锻炼（日常筹备），2x 实扣 60、回执已核验并回世界 HUD；AutoDailyTask 城市地产实领、城中漫游领取、侦探行令 pass=nothing_ready；sp.close completed。随后 233034-b04ad72c、233400-f5af2600 也全部 completed（后两轮 58 体力不足 60，清体力安全跳过、0 消耗）",
+        "consecutive_complete_run_ids": ["20261224-232538-7a9dcb44", "20261224-233034-b04ad72c", "20261224-233400-f5af2600"]
       },
       "schedule_id": "sp-daily-2200"
     },
@@ -565,6 +565,9 @@
     {"run_id": "20261223-220012-1a6efa9c", "outcome": "sp.start 完成；sp.target_training 选凶手的执意（手法积累），141/240 体力、计划 1 场 2x/60；战斗被「模式切换 / 是否开启辅助化解？」确认框挡住，300s 超时，verified=0、stamina spent=0；AutoDailyTask 因前置 on_error=stop skipped，sp.close completed。2026-12-24 已加确认框补丁"},
     {"run_id": "20261224-220014-45a94356", "outcome": "sp.start 两次停在更新后的「提示／更新已完成，请重新启动游戏」确认页并超时（OCR 短词精确匹配整句失败，未点确认）；sp.target_training 与 AutoDailyTask skipped，sp.close completed。12-24 22:55 已将更新提示改正则匹配，待复跑"},
     {"run_id": "20261224-230154-167abf78", "outcome": "用户手动启动，sp.start 两轮超时：首次看到 H,Alt,功能轮盘 后进入 8 秒月卡宽限，但之后 OCR 只读到 H 让 world_since 不断清零；目标与日常 skipped，关闭 completed。12-24 23:14 修改 HUD 识别与宽限计时"},
-    {"run_id": "20261224-231402-6c108a6b", "outcome": "修正后手动重跑：sp.start 用只读到 H 的帧 completed；sp.target_training 选实战锻炼（日常筹备），116 体力、计划 1 场 2x/60；战后领奖导航超过 180 步仍未确认交互提示，failed、verified=0、报告 stamina spent=0；AutoDailyTask skipped，sp.close completed。本次无辅助化解日志"}
+    {"run_id": "20261224-231402-6c108a6b", "outcome": "修正后手动重跑：sp.start 用只读到 H 的帧 completed；sp.target_training 选实战锻炼（日常筹备），116 体力、计划 1 场 2x/60；战后领奖导航超过 180 步仍未确认交互提示，failed、verified=0、报告 stamina spent=0；AutoDailyTask skipped，sp.close completed。本次无辅助化解日志"},
+    {"run_id": "20261224-232538-7a9dcb44", "outcome": "HUD 修复后首次全流程 completed：sp.start（H,Alt）；sp.target_training 实战锻炼（日常筹备），2x 实扣 60、verified=1、回世界 HUD；AutoDailyTask 地产实领/漫游领取/行令 completed；sp.close completed"},
+    {"run_id": "20261224-233034-b04ad72c", "outcome": "全流程 completed：sp.start（H,Alt,功能轮盘）；清体力选英雄的道路，58 体力不足 60 安全跳过；AutoDailyTask 地产 cooldown skipped、漫游和行令 completed；sp.close completed"},
+    {"run_id": "20261224-233400-f5af2600", "outcome": "全流程 completed：sp.start（H,Alt,功能轮盘）；清体力 58 体力不足 60 安全跳过；AutoDailyTask 地产实领 1,424/58、漫游和行令 completed；sp.close completed"}
   ]
 }

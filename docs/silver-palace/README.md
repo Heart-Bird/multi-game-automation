@@ -1,6 +1,6 @@
 ﻿# 白银之城（Silver Palace）玩法与自动化记录
 
-> 维护快照：2026-12-24 23:22（Asia/Shanghai）
+> 维护快照：2026-12-24 23:38（Asia/Shanghai）
 > 结构化数据：[gameplay.json](gameplay.json)
 > 本机环境：简体中文 PC 客户端 1.0.0.36，1920×1080，Windows 子会话；OK-SPA v0.15.8
 >
@@ -127,12 +127,12 @@
 
 | Flow | 文件 | 有效步骤 | 最近验证 |
 |---|---|---|---|
-| 白银之城每日流程 | [flows/sp-daily.json](../../flows/sp-daily.json) | `sp.start` (retry 1) → `sp.target_training` → `AutoDailyTask` → finally `sp.close` | **当前顺序尚未实跑**；最近一次全流程 completed 是 09:13 的旧顺序（地产实领并返回；历练 3 场、90 体力） |
+| 白银之城每日流程 | [flows/sp-daily.json](../../flows/sp-daily.json) | `sp.start` (retry 1) → `sp.target_training` → `AutoDailyTask` → finally `sp.close` | **2026-12-24 23:25–23:37 连续 3 次全流程 completed**（首轮 2x 清体力 1 场 60 并核验；后两轮 58 体力不够 60，安全跳过清体力；三次地产/漫游/行令均 completed） |
 | 白银之城·红藤卡牌 | [flows/sp-cardgame.json](../../flows/sp-cardgame.json) | `sp.start` (`Enter Redvine=true`, retry 1, timeout 720) → `AutoCardGameTask` → finally `sp.close` | 2026-12-20 22:04/22:19 进行中/实领过奖励 |
 
 ### 每日流程的实际配置
 
-- 2026-12-21 22:11 用户在界面里把 `sp.target_training` 调到 `AutoDailyTask` 之前；当前保存顺序是 `sp.start → sp.target_training → AutoDailyTask → finally sp.close`，这个新顺序尚未完整实跑。`sp.target_training` 是 `on_error=stop`（失败中止），若它失败，后面的一键日常（含侦探行令）不会执行。
+- 2026-12-21 22:11 用户在界面里把 `sp.target_training` 调到 `AutoDailyTask` 之前；当前保存顺序是 `sp.start → sp.target_training → AutoDailyTask → finally sp.close`，该顺序和 2x 已于 2026-12-24 23:25–23:37 连续 3 次完整通过。`sp.target_training` 是 `on_error=stop`（失败中止），若它失败，后面的一键日常（含侦探行令）不会执行。
 - Flow 当前直接使用 `AutoDailyTask`（旧别名 `sp.daily` 仍可映射到它）。当前覆盖：`Read Only (No Claim)=false`、`Accept One Extra Column=true`、`Claim Pass Rewards=true`、`Claim Stage Plan Rewards=false`（2026-12-21 晚按用户要求打开侦探行令）。`Claim Daily Rewards` 已从本 Flow 覆盖中移除：OK-SPA v0.15.8 只把它当旧配置迁移键，实际领取由各步骤独立开关决定，它不再控制当前行为。
 - `AutoDailyTask` 内部实际运行的步骤是 **城市地产收益 + 城中漫游奖励 + 侦探行令（纪事/行录免费奖励）**；旁证日志 `Disabled daily steps: plan, signin, mail, training`。它内部的 `training` 步骤仍关闭。
 - **`sp.target_training`**（自定义节点 `SpCultivationStaminaTask`，在 `scripts/sp_ok_worker.py`）：打开培养目标 → 选第一个可见的普通历练来源 → 点击该分类 → 交给上游 `AutoTrainingTask` 执行。当前保存 `Training Mode=Until Stamina Runs Out`、`Training Claim Multiplier=2x`（2026-12-22 上午用户改动）、`Training Combat Timeout (s)=300`，会真实消耗剩余体力，不做时段判断。
@@ -192,6 +192,8 @@
 - `20261224-220014-45a94356`：`sp.start` 两轮都在游戏更新后的「提示／更新已完成，请重新启动游戏」确认页超时；`sp.target_training` 与 `AutoDailyTask` skipped，`sp.close` completed。原因是更新提示的 OCR match 用了需要完整文本框相等的短词，整句未命中；12-24 22:55 已改为正则匹配，待复跑。
 - `20261224-230154-167abf78`：用户手动启动；`sp.start` 第 1 次 23:07:32 看到 `H, Alt, 功能轮盘` 并进入 8 秒宽限，之后 OCR 只读到 `H`，宽限连续重置，至 23:12:42 两次重试都超时；目标与日常 skipped，关闭 completed。
 - `20261224-231402-6c108a6b`：修正 HUD 标记后手动重跑。23:15:39 只在 OCR 中看到 `H`，`sp.start` 仍于 23:15:50 completed。`sp.target_training` 选「实战锻炼（日常筹备）」，116/240 体力、计划 1 场 2x/60；战斗输入从 23:16:32 到 23:16:37，23:16:52 起转去领奖导航，反复只读到「仅见无距离读数的背向标记」和左侧 -684/-688px，转 1800px 超过 180 步，23:21:19 failed：`历练领奖视角调整超过 180 步仍未确认交互提示，停止操作`。回执未核验、报告 stamina spent=0；目标/日常 skipped，关闭 completed。日志没有「辅助化解」确认框记录。
+- `20261224-232538-7a9dcb44`：HUD 修复后的首次完整成功。`sp.start` completed（OCR 读 `H, Alt`）；`sp.target_training` 选「实战锻炼（日常筹备）」，118/240、1 场 `2x`，实扣 60、回执已核验、回到世界 HUD；`AutoDailyTask` completed（城市地产实领、城中漫游实领、侦探行令 `pass=nothing_ready`）；`sp.close` completed。
+- `20261224-233034-b04ad72c`、`20261224-233400-f5af2600`：继续连续两轮全流程 completed。两轮 OCR 都读到 `H, Alt, 功能轮盘`；`sp.target_training` 选「英雄的道路（手法积累）」，确认体力 58 不足以开展 60 的 2x 一场，安全 `completed`、0 消耗；`AutoDailyTask` completed（第二轮地产 cooldown 01:18 skipped；第三轮地产实领 1,424/58，漫游和侦探行令 completed）；`sp.close` completed。
 - 旧调研/参考资料：[research/白银之城自动化调研-2026-12-17.md](../../research/白银之城自动化调研-2026-12-17.md)、[research/大世界自动采集方案调研-2026-12-17.md](../../research/大世界自动采集方案调研-2026-12-17.md)。这些是外部工具调研，不是当前平台的实现记录。
 - 大世界采集/打怪素材自动化（2026-12-21 复核）：[research/白银之城大世界采集与打怪素材自动化-2026-12-21.md](../../research/白银之城大世界采集与打怪素材自动化-2026-12-21.md)。结论是暂未发现纯视觉的现成全自动方案；现有公开零件是 ok-sp 巡游路线、Aura collection-atlas、小地图定位/开战后自动战斗，具体注入类只作风险记录。
 

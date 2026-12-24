@@ -23,8 +23,8 @@
   `docs/silver-palace/` 两份文件（更新 `updated_at`，用 `live` / `upstream-doc` / `external-doc` 标注证据）。
   教程页/菜单模板等易变内容尤其要注明观察时的客户端版本。
 - **上下文/资源敏感**：
-  - 每日流程当前保存顺序（2026-12-21 22:11 用户界面重排，尚未完整实跑）：`sp.start → sp.target_training（按培养目标清体力）→ AutoDailyTask（城市地产 + 城中漫游 + 侦探行令纪事/行录免费奖励）→ sp.close`。`sp.target_training` 是 `on_error=stop`，它失败时后面的 `AutoDailyTask` 不会执行；不要擅自改回顺序。
-    `sp.target_training` 会读取培养目标，选第一个可见的普通历练副本，交给 `AutoTrainingTask` 以 `Until Stamina Runs Out`、`2x` 真实消耗剩余体力（不做时段判断；2026-12-22 上午用户从 1x 改为 2x，尚未实跑）。这是用户明确要求加入的；不要擅自改回关闭、改倍率或改变选本规则。
+  - 每日流程当前保存顺序（2026-12-21 22:11 用户界面重排；2026-12-24 23:25–23:37 连续 3 次全流程 completed）：`sp.start → sp.target_training（按培养目标清体力）→ AutoDailyTask（城市地产 + 城中漫游 + 侦探行令纪事/行录免费奖励）→ sp.close`。`sp.target_training` 是 `on_error=stop`，它失败时后面的 `AutoDailyTask` 不会执行；不要擅自改回顺序。
+    `sp.target_training` 会读取培养目标，选第一个可见的普通历练副本，交给 `AutoTrainingTask` 以 `Until Stamina Runs Out`、`2x` 真实消耗剩余体力（不做时段判断；2026-12-22 用户从 1x 改为 2x，12-24 23:25 已按 2x 实扣 60 并核验成功）。这是用户明确要求加入的；不要擅自改回关闭、改倍率或改变选本规则。
     侦探行令已按用户要求打开（`Claim Pass Rewards=true`；OK-SPA 同一开关管理纪事和行录，有红点才一键收取，不买等级），不要擅自关掉；阶段计划、咖啡、红藤仍不在每日流程里，不要擅自加回去。
   - `sp.start` 自 2026-12-22 起在登录后等待主界面时处理小月卡奖励页：仅当 OCR 同时确认「剩余天数」和唯一的「点击领取」/「点击空白区域关闭」时才点；每个按钮最多尝试 2 次，仍在则失败停止；看到 HUD 后等待 8 秒抓迟到弹窗。该处理按 OK-SP 公布的页面文案实现，**尚未在本机遇到月卡页实跑**；复测时搜索日志里的「小月卡奖励页」。
   - 平台原生「定时计划」已有 `sp-daily-2200`（白银之城每日流程（22:00））：每天 22:00（Asia/Shanghai 本地时间）、七天全选、enabled、`flow_id=sp-daily`、`auto_start_twin=true`、`after_action=disconnect`。它存在 `.tools/platform/platform.db`（不提交 git），`SchedulerService` 每 15 秒轮询一次；任务本身没有时间判断。要改时间/启停请改该平台的 schedules 记录，不要用 DSH 定时 prompt 代替。
