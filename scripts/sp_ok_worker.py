@@ -675,22 +675,25 @@ def _install_start_task():
                         notify=False,
                     )
                     last_log = now
-                hud = "功能轮盘" in names or ("Alt" in names and "H" in names)
-                if hud:
+                # After the 12-24 client update OCR here often returns only
+                # "H", although the screenshot still shows Alt and 功能轮盘.
+                # H alone was observed on every world frame, so use it as a
+                # standalone marker rather than requiring the full trio.
+                hud = "H" in names or "功能轮盘" in names
+                if hud and world_since is None:
                     # Match ok-sp's 8-second world grace: the login overlay or
                     # monthly card can arrive shortly after the HUD is readable.
-                    if world_since is None:
-                        world_since = time.monotonic()
-                        deadline = max(deadline, world_since + 8.0)
-                        self.log_info(
-                            "已看到主界面，等待 8 秒确认没有迟到的月卡提示。",
-                            notify=False,
-                        )
-                    elif time.monotonic() - world_since >= 8.0:
-                        self.sleep(1.5)
-                        return
-                else:
-                    world_since = None
+                    world_since = time.monotonic()
+                    deadline = max(deadline, world_since + 8.0)
+                    self.log_info(
+                        "已看到主界面，等待 8 秒确认没有迟到的月卡提示。",
+                        notify=False,
+                    )
+                # A later OCR miss must not restart this grace period: once the
+                # world HUD was seen, only an actual monthly-card click resets it.
+                if world_since is not None and time.monotonic() - world_since >= 8.0:
+                    self.sleep(1.5)
+                    return
                 self.sleep(0.8)
             raise RuntimeError(
                 "登录后未检测到游戏主界面（功能轮盘），暂不能交给后续任务。"
