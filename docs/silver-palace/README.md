@@ -1,6 +1,6 @@
 ﻿# 白银之城（Silver Palace）玩法与自动化记录
 
-> 维护快照：2026-12-24 08:39（Asia/Shanghai）
+> 维护快照：2026-12-24 22:58（Asia/Shanghai）
 > 结构化数据：[gameplay.json](gameplay.json)
 > 本机环境：简体中文 PC 客户端 1.0.0.36，1920×1080，Windows 子会话；OK-SPA v0.15.8
 >
@@ -171,6 +171,7 @@
 5. **红藤**：`sp_ok_worker.py` 的 `_install_cardgame_policy()` 处理继续游戏、取消重置、选最高难度、关闭变暗提示、不把「红藤尽头」当结算。红藤策略/手牌识别仍来自 OK-SPA 上游。
 6. **按培养目标历练**：`_install_cultivation_stamina_task()` 注册自定义任务；它用 OCR 读取目标页、用 `training_options` 支持列表过滤来源，并让上游 `AutoTrainingTask` 从当前分类卡片页接手。包装了 `training_flow._list_target` 的缺价模板兜底；未改 `.tools` 源码。
 7. **辅助化解确认框**：2026-12-23 22:00 进入「凶手的执意」后，游戏弹出「模式切换 / 是否开启辅助化解？」对话框。上游 `TrainingFlow` 不处理它，仍在背后发战斗输入，直到 300 秒报 `历练战斗未在限时内结束`。2026-12-24 在 worker 内包装 `TrainingFlow._combat_action`：战斗中约每 1 秒 OCR 检查「辅助化解」+「取消」+唯一的「确认」，命中时先松开攻击键、`guard()` 后点击确认。同一个确认框最多点 2 次（间隔 1.5 秒），仍在则明确报错停止；离开 3 秒后才重置计数。**这修复尚未在真实确认框上复跑验证。**
+8. **更新完成提示**：2026-12-24 22:00 的 `sp.start` 两次停在「提示／更新已完成，请重新启动游戏」的确认页。原检测用 `match=["重新启动游戏", "更新已完成"]`；OK-SPA 的字符串 match 要求 OCR 文本框完全相等，整句无法命中。2026-12-24 22:55 改为正则 `re.compile(r"重新启动游戏|更新已完成")`；命中后确认并等进程退出，交给流程 `retry` 重启。此修复尚未在更新弹窗上复跑。
 
 ## 6. 本机实跑证据（`.tools/flow-runs`，不提交）
 
@@ -187,6 +188,7 @@
 - `20261221-220012-0a1cad9d`：平台定时计划 `sp-daily-2200` **首次触发**（22:00:12），计划里确认 `Claim Pass Rewards=true`、`Claim Stage Plan Rewards=false`。`sp.start`、`sp.close` completed；`AutoDailyTask` failed：城市地产再次 `No readable MENU page for 60s`，同一轮 `城中漫游=completed`、`Detective Pass rewards=completed`、`Sections: roam=complete, pass=nothing_ready`（两个 pass tab 都没有红点，未实际点击一键收取）；`sp.target_training` completed，但当前可见材料没有普通历练来源，跳过、0 消耗。
 - `20261222-220010-20c6d224`：`sp.start` 两次失败，错误截图显示停在手机号+验证码登录页；没有走到月卡页。`sp.target_training`、`AutoDailyTask` skipped，`sp.close` completed。
 - `20261223-220012-1a6efa9c`：`sp.start` completed；`sp.target_training` 选「凶手的执意（手法积累）」，体力 141/240、计划 1 场 `2x`/60 体力；实际只在开头发了 Q/普攻/E 等输入，随后约 300 秒超时。`%TEMP%\mga_sp_training_failure.png` 显示停在「模式切换 / 是否开启辅助化解？」的「取消 / 确认」框；`verified=0`、`stamina spent=0`、未核验回执。`AutoDailyTask` 因前一步 `on_error=stop` skipped，`sp.close` completed。12-24 已按 §5 第 7 项加入确认框补丁。
+- `20261224-220014-45a94356`：`sp.start` 两轮都在游戏更新后的「提示／更新已完成，请重新启动游戏」确认页超时；`sp.target_training` 与 `AutoDailyTask` skipped，`sp.close` completed。原因是更新提示的 OCR match 用了需要完整文本框相等的短词，整句未命中；12-24 22:55 已改为正则匹配，待复跑。
 - 旧调研/参考资料：[research/白银之城自动化调研-2026-12-17.md](../../research/白银之城自动化调研-2026-12-17.md)、[research/大世界自动采集方案调研-2026-12-17.md](../../research/大世界自动采集方案调研-2026-12-17.md)。这些是外部工具调研，不是当前平台的实现记录。
 - 大世界采集/打怪素材自动化（2026-12-21 复核）：[research/白银之城大世界采集与打怪素材自动化-2026-12-21.md](../../research/白银之城大世界采集与打怪素材自动化-2026-12-21.md)。结论是暂未发现纯视觉的现成全自动方案；现有公开零件是 ok-sp 巡游路线、Aura collection-atlas、小地图定位/开战后自动战斗，具体注入类只作风险记录。
 

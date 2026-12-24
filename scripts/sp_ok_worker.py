@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 import traceback
@@ -462,7 +463,10 @@ def _install_start_task():
             try:
                 prompt = self.ocr(
                     x=0.15, y=0.28, to_x=0.85, to_y=0.72,
-                    match=["重新启动游戏", "更新已完成"],
+                    # OK-SPA string matches are exact box equality.  The game
+                    # renders the whole sentence in one box, so use a regex to
+                    # match it regardless of surrounding punctuation.
+                    match=[re.compile(r"重新启动游戏|更新已完成")],
                     threshold=0.5,
                 ) or []
             except TaskDisabledException:
