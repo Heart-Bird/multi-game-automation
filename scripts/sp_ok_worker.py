@@ -67,6 +67,22 @@ def _select_cultivation_dungeon(boxes, dungeon_to_category):
     return name, dungeon_to_category[name], box
 
 
+def _assist_prompt_confirm_box(boxes):
+    """Return the unique 确认 button of the game's 辅助化解 consent dialog."""
+    rows = []
+    for box in boxes or []:
+        name = "".join(str(getattr(box, "name", "") or "").split())
+        if name:
+            rows.append((name, box))
+    names = [name for name, _ in rows]
+    if "取消" not in names:
+        return None
+    if not any("辅助化解" in name for name in names):
+        return None
+    confirms = [box for name, box in rows if name == "确认"]
+    return confirms[0] if len(confirms) == 1 else None
+
+
 _CARDGAME_DIFFICULTY_ROWS_1280 = (99, 172, 246, 319, 392, 465, 539, 613)
 _CARDGAME_ROMAN = ("I", "II", "III", "IV", "V", "VI", "VII", "VIII")
 
@@ -854,6 +870,79 @@ def _install_cultivation_stamina_task():
 
         training_flow._list_target = _list_target_with_price_fallback
         training_flow._sp_target_price_fallback = True
+
+    # The game can show a "模式切换" consent dialog during the first training
+    # fight: "是否开启辅助化解？".  The upstream combat loop does not consume
+    # that modal and otherwise holds attack until the combat timeout.  Confirm
+    # it only when its surrounding text and one unique 确认 button are visible.
+    if not getattr(training_flow, "_sp_assist_prompt_patch", False):
+        _original_combat_action = training_flow.TrainingFlow._combat_action
+
+        def _combat_action_with_assist_prompt(
+            self, frame, hit, view, hold, policy, interaction
+        ):
+            now = self.clock()
+            last_check = getattr(self, "_sp_assist_prompt_checked_at", None)
+            if last_check is None or now - last_check >= 1.0:
+                self._sp_assist_prompt_checked_at = now
+                try:
+                    boxes = self.task.ocr(
+                        frame=frame, threshold=0.5, log=False, screenshot=False
+                    ) or []
+                except TypeError:
+                    boxes = self.task.ocr(frame=frame, threshold=0.5) or []
+                confirm = _assist_prompt_confirm_box(boxes)
+                if confirm is not None:
+                    self._sp_assist_prompt_active = True
+                    self._sp_assist_prompt_seen = now
+                    attempts = int(getattr(self, "_sp_assist_prompt_clicks", 0))
+                    last_click = float(
+                        getattr(self, "_sp_assist_prompt_last_click", -1e9)
+                    )
+                    if now - last_click < 1.5:
+                        return None
+                    if attempts >= 2:
+                        raise RuntimeError(
+                            "检测到「是否开启辅助化解」确认框，点击两次后仍在；"
+                            "已停止战斗，请手动核对。"
+                        )
+                    hold.release()
+                    self.guard()
+                    point = (
+                        float(getattr(confirm, "x", 0) or 0)
+                        + float(getattr(confirm, "width", 0) or 0) / 2,
+                        float(getattr(confirm, "y", 0) or 0)
+                        + float(getattr(confirm, "height", 0) or 0) / 2,
+                    )
+                    self._click(point)
+                    self._sp_assist_prompt_clicks = attempts + 1
+                    self._sp_assist_prompt_last_click = now
+                    try:
+                        self.task.log_info(
+                            "历练战斗：检测到「是否开启辅助化解」确认框，"
+                            f"已点击「确认」（第 {attempts + 1} 次）。"
+                        )
+                    except Exception:
+                        pass
+                    self._sleep(0.4)
+                    return None
+                self._sp_assist_prompt_active = False
+                if now - float(getattr(self, "_sp_assist_prompt_seen", -1e9)) >= 3.0:
+                    # Closed for at least three seconds: a later fight starts a
+                    # fresh two-click allowance.  A single missed OCR frame does
+                    # not reset the current dialog's cap.
+                    self._sp_assist_prompt_clicks = 0
+                    self._sp_assist_prompt_last_click = -1e9
+            elif getattr(self, "_sp_assist_prompt_active", False):
+                # The dialog was visible at the last OCR check and the next
+                # check is not due yet: do not send combat inputs into it.
+                return None
+            return _original_combat_action(
+                self, frame, hit, view, hold, policy, interaction
+            )
+
+        training_flow.TrainingFlow._combat_action = _combat_action_with_assist_prompt
+        training_flow._sp_assist_prompt_patch = True
 
     class SpCultivationStaminaTask(AutoTrainingTask):
         def __init__(self, *args, **kwargs):

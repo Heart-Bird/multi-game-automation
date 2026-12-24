@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-22T09:26:00+08:00",
+  "updated_at": "2026-12-24T08:39:00+08:00",
   "game": {
     "id": "silver-palace",
     "name_zh": "白银之城",
@@ -464,7 +464,9 @@
     "培养目标/缺料列表包含历练副本、采集区、大世界敌人、带周次数限制等不同来源，需过滤后才能作为清体力目标",
     "培养目标清体力已实跑：20261221-091319-97fb1e47 连续 3 场、90 体力、回执核验并回世界 HUD；但同日 09:07 首轮在战后奖励倍率页等待 10 秒识别失败（0 消耗），重跑通过，仍有偶发风险",
     "1.0.0.36 历练卡片价格模板 training_catalog_price 不匹配上游，SpCultivationStaminaTask 在 sp_ok_worker.py 里包装 _list_target 用前往按钮补价格锚点",
-    "AutoDailyTask 城市地产步骤 2026-12-20 23:18/23:27 曾等待 MENU 60 秒超时，23:33 延后 15 秒后领取核对成功但又等待 HOME 60 秒超时；2026-12-21 09:07/09:13 两次完整流程实际领取并返回成功，但 22:00 由定时计划触发的运行又复现 MENU 60 秒超时，根因未确认"
+    "AutoDailyTask 城市地产步骤 2026-12-20 23:18/23:27 曾等待 MENU 60 秒超时，23:33 延后 15 秒后领取核对成功但又等待 HOME 60 秒超时；2026-12-21 09:07/09:13 两次完整流程实际领取并返回成功，但 22:00 由定时计划触发的运行又复现 MENU 60 秒超时，根因未确认",
+    "2026-12-23 22:00 sp.target_training 在「凶手的执意」战斗中被「模式切换 / 是否开启辅助化解？」确认框挡住，约 300 秒后超时、0 体力已扣、回执未核验；2026-12-24 已在 sp_ok_worker.py 包装 TrainingFlow._combat_action，检测到该框时松开攻击并点击「确认」，每框最多两次，待真实弹窗复跑验证",
+    "2026-12-22 22:00 sp.start 因账号停在手机号+验证码登录页而两次失败；没有处理验证码，也没有证据表示月卡页触发"
   ],
   "external_research": [
     {
@@ -555,6 +557,8 @@
     {"run_id": "20261220-233318-534ff646", "outcome": "登录后等待 15s 再跑：城市地产领取并余额核对成功，但 HOME 60s 超时导致 partial；目标步骤 completed"},
     {"run_id": "20261221-090750-9e1180ef", "outcome": "全流程首轮：sp.start、AutoDailyTask（地产实领并返回、漫游领取）、sp.close completed；sp.target_training 打到战后但奖励倍率页 10s 未识别，failed、0 消耗"},
     {"run_id": "20261221-091319-97fb1e47", "outcome": "全流程通过：AutoDailyTask 地产实领并返回；sp.target_training 连续 3 场 1x、90 体力、回执全部核验、回世界 HUD；sp.close completed"},
-    {"run_id": "20261221-220012-0a1cad9d", "outcome": "sp-daily-2200 首次定时触发：Claim Pass Rewards=true 已生效；Detective Pass rewards=completed、pass=nothing_ready（无红点未实际收取）；城中漫游 completed；城市地产 MENU 60s 超时 failed；sp.target_training 无普通来源跳过；sp.close completed"}
+    {"run_id": "20261221-220012-0a1cad9d", "outcome": "sp-daily-2200 首次定时触发：Claim Pass Rewards=true 已生效；Detective Pass rewards=completed、pass=nothing_ready（无红点未实际收取）；城中漫游 completed；城市地产 MENU 60s 超时 failed；sp.target_training 无普通来源跳过；sp.close completed"},
+    {"run_id": "20261222-220010-20c6d224", "outcome": "sp.start 两次失败：停在手机号+验证码登录页，未进入世界；sp.target_training 与 AutoDailyTask skipped，sp.close completed"},
+    {"run_id": "20261223-220012-1a6efa9c", "outcome": "sp.start 完成；sp.target_training 选凶手的执意（手法积累），141/240 体力、计划 1 场 2x/60；战斗被「模式切换 / 是否开启辅助化解？」确认框挡住，300s 超时，verified=0、stamina spent=0；AutoDailyTask 因前置 on_error=stop skipped，sp.close completed。2026-12-24 已加确认框补丁"}
   ]
 }
