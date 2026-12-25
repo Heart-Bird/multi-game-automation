@@ -1,6 +1,6 @@
 ﻿# 白银之城（Silver Palace）玩法与自动化记录
 
-> 维护快照：2026-12-24 23:38（Asia/Shanghai）
+> 维护快照：2026-12-25 09:30（Asia/Shanghai）
 > 结构化数据：[gameplay.json](gameplay.json)
 > 本机环境：简体中文 PC 客户端 1.0.0.36，1920×1080，Windows 子会话；OK-SPA v0.15.8
 >
@@ -28,7 +28,7 @@
 3. 登录后有时先经过较长的加载；**必须等到大世界可交互**再交给后续任务，不能只看登录画面消失。
 4. 大世界 HUD 的稳定标记：左上角 **H** + 右上角 **Alt**（截图可见；右下角「功能轮盘 Tab」也有）。2026-12-24 晚的任务帧 OCR 多次只能读到 **H**，`Alt` 和「功能轮盘」都漏读；`sp.start` 现在接受 **H 或「功能轮盘」任意一个**作为主界面证据。
 5. 游戏出现「更新已完成，请重新启动游戏」时：点「确认」→ 等旧进程退出 → 让 `sp.start` 失败并依靠流程 `retry: 1` 重启。
-6. **小月卡奖励页**（2026-12-22 按 OK-SP 的公开文案加入，待本机实跑）：同时识别到「剩余天数」和唯一的「点击领取」或「点击空白区域关闭」才操作；领取页点「点击领取」，奖励展示页点「点击空白区域关闭」。每个按钮最多点 2 次、间隔至少 2.5 秒；第二次点击后 5 秒页面仍在就失败停止，不再盲点。看到主界面后还会再等 8 秒，检查有没有迟到的月卡弹窗。
+6. **小月卡奖励页**（2026-12-22 按 OK-SP 的公开文案加入；**2026-12-25 09:20 本机首次实跑通过**：先点「点击领取」(959,849)，再点「点击空白区域关闭」(960,848)，之后 HUD+8 秒通过）：同时识别到「剩余天数」和唯一的「点击领取」或「点击空白区域关闭」才操作；领取页点「点击领取」，奖励展示页点「点击空白区域关闭」。每个按钮最多点 2 次、间隔至少 2.5 秒；第二次点击后 5 秒页面仍在就失败停止，不再盲点。看到主界面后还会再等 8 秒，检查有没有迟到的月卡弹窗。
 
 ### 主菜单与子页面
 
@@ -48,7 +48,7 @@
 |---|---|---|---|---|
 | **城市地产 · 普通收益** | Esc → 城中动向 → 地产 | 无体力 | `sp.estate` → `AutoEstateTask`；每日流程已启用 | **live**：领取、余额核对、冷却、返回主界面通过 |
 | **城中漫游奖励** | Esc → 待办事项 → 城中漫游 | 免费奖励 | `AutoDailyTask` 的 `roam` 步骤；每日流程已启用 | **live**：完成 |
-| **侦探行令（纪事/行录）** | Esc → 侦探行令 | 免费奖励 | `AutoDailyTask` 的 `pass` 步骤；sp-daily 中 `Claim Pass Rewards=true` | **每日流程中已开启**；2026-12-21 22:00 实跑 `Detective Pass rewards=completed`、`pass=nothing_ready`，页面识别通过；有红点时的一键收取尚未实际点击验证 |
+| **侦探行令（纪事/行录）** | Esc → 侦探行令 | 免费奖励 | `AutoDailyTask` 的 `pass` 步骤；sp-daily 中 `Claim Pass Rewards=true` | **每日流程中已开启**；2026-12-21 22:00 实跑页面识别通过（当时 `pass=nothing_ready`）；**2026-12-25 09:24:58 首次有红点实际点击「纪事」一键收取，报告 `Sections: roam=failed, pass=claimed`**（行录没有点击记录） |
 | **阶段计划** | Esc → 阶段计划 | 免费奖励 | `AutoDailyTask` 的 `plan` 步骤存在 | 每日流程中**已关闭**：当前 1.0.0.36 菜单模板识别不到入口 |
 | **自动历练** | Esc → 待办事项 → 历练 → 选分类/副本 | **真正体力**；单倍/双倍 | `AutoTrainingTask` 原语；`sp.target_training` 会从培养目标动态代选 | **新包装已接入每日流程并 live**（2026-12-21 09:13：3 场、90 体力、回执核验并回世界 HUD）；奖励倍率页偶发识别风险见 §6 |
 | **咖啡工坊** | Esc → 城中动向 → 万能事务 → 咖啡工坊 → 快速移动 → 接待处 F | 营业机会/体力 | `sp.coffee` → `AutoCoffeeTask`（默认 Mode=Daily） | 节点有、不在内置流程、**未实跑**；v0.15.8 文档称支持自动前往入口 |
@@ -127,7 +127,7 @@
 
 | Flow | 文件 | 有效步骤 | 最近验证 |
 |---|---|---|---|
-| 白银之城每日流程 | [flows/sp-daily.json](../../flows/sp-daily.json) | `sp.start` (retry 1) → `sp.target_training` → `AutoDailyTask` → finally `sp.close` | **2026-12-24 23:25–23:37 连续 3 次全流程 completed**（首轮 2x 清体力 1 场 60 并核验；后两轮 58 体力不够 60，安全跳过清体力；三次地产/漫游/行令均 completed） |
+| 白银之城每日流程 | [flows/sp-daily.json](../../flows/sp-daily.json) | `sp.start` (retry 1) → `sp.target_training` → `AutoDailyTask` → finally `sp.close` | 2026-12-24 23:25–23:37 连续 3 次全流程 completed；**12-25 09:18 新一天实跑**：`sp.start`（小月卡实领）与 `sp.target_training`（2 场 2x 共 120）completed，`AutoDailyTask` failed partial（地产到账核验但 HOME 60s 未确认，漫游未打开；行令纪事 pass=claimed），`sp.close` completed |
 | 白银之城·红藤卡牌 | [flows/sp-cardgame.json](../../flows/sp-cardgame.json) | `sp.start` (`Enter Redvine=true`, retry 1, timeout 720) → `AutoCardGameTask` → finally `sp.close` | 2026-12-20 22:04/22:19 进行中/实领过奖励 |
 
 ### 每日流程的实际配置
@@ -194,6 +194,7 @@
 - `20261224-231402-6c108a6b`：修正 HUD 标记后手动重跑。23:15:39 只在 OCR 中看到 `H`，`sp.start` 仍于 23:15:50 completed。`sp.target_training` 选「实战锻炼（日常筹备）」，116/240 体力、计划 1 场 2x/60；战斗输入从 23:16:32 到 23:16:37，23:16:52 起转去领奖导航，反复只读到「仅见无距离读数的背向标记」和左侧 -684/-688px，转 1800px 超过 180 步，23:21:19 failed：`历练领奖视角调整超过 180 步仍未确认交互提示，停止操作`。回执未核验、报告 stamina spent=0；目标/日常 skipped，关闭 completed。日志没有「辅助化解」确认框记录。
 - `20261224-232538-7a9dcb44`：HUD 修复后的首次完整成功。`sp.start` completed（OCR 读 `H, Alt`）；`sp.target_training` 选「实战锻炼（日常筹备）」，118/240、1 场 `2x`，实扣 60、回执已核验、回到世界 HUD；`AutoDailyTask` completed（城市地产实领、城中漫游实领、侦探行令 `pass=nothing_ready`）；`sp.close` completed。
 - `20261224-233034-b04ad72c`、`20261224-233400-f5af2600`：继续连续两轮全流程 completed。两轮 OCR 都读到 `H, Alt, 功能轮盘`；`sp.target_training` 选「英雄的道路（手法积累）」，确认体力 58 不足以开展 60 的 2x 一场，安全 `completed`、0 消耗；`AutoDailyTask` completed（第二轮地产 cooldown 01:18 skipped；第三轮地产实领 1,424/58，漫游和侦探行令 completed）；`sp.close` completed。
+- `20261225-091857-7c74c507`：新一天实跑。`sp.start` completed，**小月卡首次实际处理成功**：09:20:45 点击「点击领取」(959,849)，09:20:50 点击「点击空白区域关闭」(960,848)，09:20:53 看到主界面，09:21:03 确认。`sp.target_training` 选「英雄的道路（手法积累）」，157/240 开始，`2x` 连续 2 场（09:22:26 与 09:23:07 各核验 60），共 120，验证后 37；回世界 HUD。`AutoDailyTask` failed partial：城市地产普通收益 118,530/4,694 已到账核验、余额 396,430/361,338 → 514,964/366,032，但之后 `No readable HOME page for 60s`，返回主界面未确认；随后 `城中漫游` 在待办事项面板打不开而 failed、未领取；`侦探行令` completed，09:24:58 实际点击「纪事」一键收取，`pass=claimed`，receipt confirmed。`sp.close` completed。没有辅助化解确认框记录。
 - 旧调研/参考资料：[research/白银之城自动化调研-2026-12-17.md](../../research/白银之城自动化调研-2026-12-17.md)、[research/大世界自动采集方案调研-2026-12-17.md](../../research/大世界自动采集方案调研-2026-12-17.md)。这些是外部工具调研，不是当前平台的实现记录。
 - 大世界采集/打怪素材自动化（2026-12-21 复核）：[research/白银之城大世界采集与打怪素材自动化-2026-12-21.md](../../research/白银之城大世界采集与打怪素材自动化-2026-12-21.md)。结论是暂未发现纯视觉的现成全自动方案；现有公开零件是 ok-sp 巡游路线、Aura collection-atlas、小地图定位/开战后自动战斗，具体注入类只作风险记录。
 
