@@ -1,6 +1,6 @@
 ﻿# 白银之城（Silver Palace）玩法与自动化记录
 
-> 维护快照：2026-12-25 09:56（Asia/Shanghai）
+> 维护快照：2026-12-26 00:22（Asia/Shanghai）
 > 结构化数据：[gameplay.json](gameplay.json)
 > 本机环境：简体中文 PC 客户端 1.0.0.36，1920×1080，Windows 子会话；OK-SPA v0.15.8
 >
@@ -127,7 +127,7 @@
 
 | Flow | 文件 | 有效步骤 | 最近验证 |
 |---|---|---|---|
-| 白银之城每日流程 | [flows/sp-daily.json](../../flows/sp-daily.json) | `sp.start` (retry 1) → `sp.target_training` → `AutoDailyTask` → finally `sp.close` | 2026-12-24 23:25–23:37 连续 3 次全流程 completed；2026-12-25 修复小月卡、地产 HOME 返回与 Esc 菜单等待后，**09:52 运行全流程 completed**（`sp.start` completed；清体力因 37 体力不足 60 安全跳过；AutoDailyTask 地产实领并返回主界面、漫游和行令 nothing_ready；`sp.close` completed） |
+| 白银之城每日流程 | [flows/sp-daily.json](../../flows/sp-daily.json) | `sp.start` (retry 1) → `sp.target_training` → `AutoDailyTask` → finally `sp.close` | 2026-12-24 23:25–23:37 连续 3 次 completed；12-25 09:52、12-26 00:17 修复后 completed；但 12-25 22:00 定时运行在 `sp.target_training` 入口 `F 开启历练` 后报 `未确认最高已解锁难度或标价`，日常 skipped；12-26 00:10 重跑清体力 3 场 2x（180）通过，而日常地产 MENU 超时；加入 HOME→MENU 补 Esc 后 00:17 completed |
 | 白银之城·红藤卡牌 | [flows/sp-cardgame.json](../../flows/sp-cardgame.json) | `sp.start` (`Enter Redvine=true`, retry 1, timeout 720) → `AutoCardGameTask` → finally `sp.close` | 2026-12-20 22:04/22:19 进行中/实领过奖励 |
 
 ### 每日流程的实际配置
@@ -175,6 +175,8 @@
 9. **HUD 标记与 8 秒宽限**：2026-12-24 22:00 后为抓迟到的月卡提示，代码要求在 8 秒后再次看到完整 HUD。但新增的宽限导致 `world_since` 在 OCR 只读到 `H` 时被清零；23:07 首次看到 `H, Alt, 功能轮盘` 后一直只能读到 `H`，宽限不断重来，240 秒超时，重试也一样。23:14 修正：**H 单独可判 HUD**；首次看到主界面后计时不再因 OCR 漏读清零，只有真的点到月卡才重置。23:14 重试的 `sp.start` 已用仅 `H` 的帧成功通过。
 10. **城市地产返回 HOME**：2026-12-25 09:24 地产收益到账核验后仍 60 秒无法确认 HOME（`No readable HOME page for 60s`）。旧 `EstateReader` 的 HOME 规则要求 H + Esc/Alt 键帽，但客户端更新后 OCR 常只读到 H；末次 Esc 在菜单动画期间也可能被忽略。worker 现包装 `EstateReader._read_client`（page_unrecognized 时 H 单独可认 HOME）与 `EstateRun._recover`（returning 且 expected=HOME 时，仍见 MENU 立即补 Esc；未知画面 3 秒后有限重试，仍保持安全停止）。09:38 和 09:52 两次实跑地产 claim 后都出现 `Returned to the main screen`。
 11. **侦探行令 Esc 菜单等待**：2026-12-25 09:41 中地产已恢复、漫游已经领取，但 `DailyRewardsRunner._menu` 按 Esc 后只等 0.6 秒；菜单开场动画仍显示旧世界画面时会再按 Esc 把菜单关掉，连续 5 次后报 `The game menu did not show the target entry`。worker 现包装 `_menu`：从世界按 Esc 后最多 3 秒逐帧等菜单/入口可识别，期间不盲按下一次 Esc；09:52 实跑成功点进侦探行令并全流程 completed。
+12. **历练入口 F 提示重试**：2026-12-25 22:00 定时运行中，`sp.target_training` 选「英雄的道路（手法积累）」，确认 163/240 体力、计划 1 场 2x/60，快速移动后屏幕可见 `F 开启历练`，日志 22:02:27.999 已按 F，但 5 秒内未确认到难度/标价页，上游 `TrainingFlow.wait` 抛 `未确认最高已解锁难度或标价`（22:02:33 截图仍是入口提示）。worker 现包装 `TrainingFlow.send`：只有 `open_prompt` 仍被新鲜帧确认，并且按 F 后 2 秒页面仍未变化时，才补按 F；最多补 2 次（总 3 次），读到其他页面立即停止补按。12-26 00:10 重跑同一副本首次 F 正常生效，清体力完成 3 场 2x、实扣 180 并全部核验；补按分支由模拟单测覆盖，尚待真实复现。
+13. **HOME→MENU 初次 Esc 重试**：2026-12-26 00:15 训练回到世界后 `AutoDailyTask` 只发出一次 Esc，`No readable MENU page for 60s`，地产 failed（随后漫游/行令仍 completed）。原因同 09:52 的菜单动画问题：上游 `EstateRun._recover` 只在 expected=HOME 时补 Esc，不等 expected=MENU。worker 现扩展 `patched_recover`：非 returning 且 expected=MENU 时，若 3 秒仍未读到 MENU 就补发 Esc（读到 MENU 不触发）。00:17 实跑中首次 Esc 00:19:17.076 未生效，3.7 秒后 00:19:20.780 补 Esc 后成功进入菜单；地产实领 174,730/6,920（余额 449,512/366,280 → 624,245/373,200）并返回主界面，全流程 completed。
 
 ## 6. 本机实跑证据（`.tools/flow-runs`，不提交）
 
@@ -200,6 +202,9 @@
 - `20261225-093832-7a35fb4c`：验证地产 HOME 修复。`sp.start` completed；`sp.target_training` 因 58→37 体力不足 60 安全跳过。`AutoDailyTask` failed partial：城市地产实领 3,562/138（余额 513,604/366,032 → 517,169/366,170）并 **Returned to the main screen**；城中漫游 completed（实领登录游戏任务与 20 点档）；侦探行令 failed：`The game menu did not show the target entry`，诊断为菜单开场动画期间连续重按 Esc。
 - `20261225-095218-2c7a1fee`：加入 `_menu` 耐心等待后的完整成功。`sp.start` completed；`sp.target_training` 无足够体力（37）安全跳过；`AutoDailyTask` **completed**：城市地产实领 2,660/110（余额 516,049/366,170 → 518,712/366,280）并 Returned to the main screen；城中漫游、侦探行令均 completed/nothing_ready；菜单等待后成功进入侦探行令；`sp.close` completed。
 - `20261225-094309-41f40e43`：环境异常记录。重连前 twin 的 foreground_process 为空，游戏启动后 SetForegroundWindow 被拒绝，`sp.start` 两轮均超时（无 OCR 点击输入）；重新连接 RDP host 并点桌面恢复 explorer 前台后，09:52 重跑完成。不是业务步骤失败。
+- `20261225-220004-5f179633`：22:00 定时触发。`sp.start` completed；`sp.target_training` 选「英雄的道路（手法积累）」，163/240 体力、计划 1 场 2x/60；快速移动后在入口提示按 F，但 5 秒未进入难度页（22:02:33 截图仍在 `F 开启历练`），failed：`未确认最高已解锁难度或标价`，verified=0、stamina spent=0；日常 skipped，关闭 completed。
+- `20261226-001042-1919feb1`：F 提示重试补丁后的重跑。`sp.start` completed；`sp.target_training` **completed**：连续 3 场 2x 每场 60，185→125→65→5 共 180，回执全部核验、回世界 HUD。`AutoDailyTask` failed：首个 Esc 未打开 MENU（`No readable MENU page for 60s`，地产 timeout）；但漫游 completed（实领消耗 150 体力任务与 60 点档，100 点档早已领），侦探行令 claimed（**纪事、行录**都一键收取），returned HUD；sp.close completed。
+- `20261226-001720-40cba2aa`：增加 HOME→MENU 的 Esc 重试后的全流程成功。`sp.start` completed；`sp.target_training` 因体力不足 60 安全跳过；`AutoDailyTask` completed：00:19 首个 Esc 3.7 秒未生效后补 Esc 成功打开菜单，城市地产实领 174,730/6,920（余额 449,512/366,280 → 624,245/373,200）并 `Returned to the main screen`，漫游 completed（100 点档已领），侦探行令 completed/nothing_ready；`sp.close` completed。
 - 旧调研/参考资料：[research/白银之城自动化调研-2026-12-17.md](../../research/白银之城自动化调研-2026-12-17.md)、[research/大世界自动采集方案调研-2026-12-17.md](../../research/大世界自动采集方案调研-2026-12-17.md)。这些是外部工具调研，不是当前平台的实现记录。
 - 大世界采集/打怪素材自动化（2026-12-21 复核）：[research/白银之城大世界采集与打怪素材自动化-2026-12-21.md](../../research/白银之城大世界采集与打怪素材自动化-2026-12-21.md)。结论是暂未发现纯视觉的现成全自动方案；现有公开零件是 ok-sp 巡游路线、Aura collection-atlas、小地图定位/开战后自动战斗，具体注入类只作风险记录。
 

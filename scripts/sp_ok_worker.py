@@ -331,9 +331,13 @@ def _install_estate_policy():
 
     def patched_recover(self, reading, now):
         action = original_recover(self, reading, now)
-        if action is not None or not self.returning:
+        if action is not None:
             return action
-        if self.finished or self.expected not in (CITY, MENU, HOME):
+        if self.finished:
+            return None
+        if not self.returning and self.expected != MENU:
+            return None
+        if self.returning and self.expected not in (CITY, MENU, HOME):
             return None
         if self.expected == HOME and reading.view.page == MENU:
             # The last Esc from the pause menu can be ignored while the menu
@@ -342,10 +346,12 @@ def _install_estate_policy():
             # instead of letting the loading budget expire.
             self._mga_return_retry_at = None
             return self._send(EstateAction("key", ESC, source=MENU))
-        # After an estate visit the city page can still be in a transition
-        # when the state machine sends its next Esc; that key may be ignored
-        # and the task then waits forever for MENU.  Retry a blind Esc every
-        # few seconds while returning, just like upstream does at startup.
+        # An Esc from HOME into the pause menu can also be lost (most often
+        # just after training returns to the world).  Upstream's EstateRun
+        # then waits for MENU for 60 seconds without sending another key.
+        # Retry a blind Esc every few seconds for the initial HOME→MENU
+        # transition as well.  While returning, the same retry covers a lost
+        # Esc during the city/menu transitions.
         next_at = getattr(self, "_mga_return_retry_at", None)
         if next_at is None or getattr(self, "_mga_return_expected", None) != self.expected:
             self._mga_return_retry_at = now + self.recover_after
@@ -1032,6 +1038,39 @@ def _install_cultivation_stamina_task():
 
         training_flow.TrainingFlow._combat_action = _combat_action_with_assist_prompt
         training_flow._sp_assist_prompt_patch = True
+
+    # The gate prompt "F 开启历练" can be readable just before the game
+    # accepts the interaction key (right after fast travel).  Upstream waits
+    # only 5 seconds after a single F and then stops with
+    # "未确认最高已解锁难度或标价".  Retry only while fresh frames still
+    # show that same open_prompt; never blind-press on any other page.
+    if not getattr(training_flow, "_sp_open_prompt_retry_patch", False):
+        _original_training_send = training_flow.TrainingFlow.send
+
+        def _send_with_open_prompt_retry(self, view, *, reward=False):
+            result = _original_training_send(self, view, reward=reward)
+            if reward or getattr(view, "page", None) != "open_prompt":
+                return result
+            for attempt in range(2):
+                deadline = self.clock() + 2.0
+                while self.clock() < deadline:
+                    self._sleep(0.10)
+                    fresh = self.sample(False)
+                    if getattr(fresh, "page", None) != "open_prompt":
+                        return result
+                try:
+                    self.task.log_info(
+                        "历练入口：仍看到 F 开启历练，补按一次 F"
+                        f"（第 {attempt + 2} 次）。"
+                    )
+                except Exception:
+                    pass
+                self._press("f")
+                self._sleep(0.06)
+            return result
+
+        training_flow.TrainingFlow.send = _send_with_open_prompt_retry
+        training_flow._sp_open_prompt_retry_patch = True
 
     class SpCultivationStaminaTask(AutoTrainingTask):
         def __init__(self, *args, **kwargs):
