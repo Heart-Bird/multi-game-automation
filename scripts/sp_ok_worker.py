@@ -281,7 +281,8 @@ def _install_estate_policy():
     from OCR/rounding or the few seconds between preview and click.
     """
     from src.estate import (
-        CITY, ESC, ESTATE, MENU, UNKNOWN, EstateAction, EstateRun, delta,
+        CITY, ESC, ESTATE, HOME, MENU, UNKNOWN, EstateAction, EstateReading,
+        EstateRun, EstateView, delta,
     )
 
     if getattr(EstateRun, "_mga_policy_installed", False):
@@ -332,8 +333,15 @@ def _install_estate_policy():
         action = original_recover(self, reading, now)
         if action is not None or not self.returning:
             return action
-        if self.finished or self.expected not in (CITY, MENU):
+        if self.finished or self.expected not in (CITY, MENU, HOME):
             return None
+        if self.expected == HOME and reading.view.page == MENU:
+            # The last Esc from the pause menu can be ignored while the menu
+            # is still opening.  The next frame is then still MENU although
+            # the state machine is waiting for HOME.  Resend Esc immediately
+            # instead of letting the loading budget expire.
+            self._mga_return_retry_at = None
+            return self._send(EstateAction("key", ESC, source=MENU))
         # After an estate visit the city page can still be in a transition
         # when the state machine sends its next Esc; that key may be ignored
         # and the task then waits forever for MENU.  Retry a blind Esc every
@@ -350,7 +358,81 @@ def _install_estate_policy():
 
     EstateRun._recover = patched_recover
 
+    from src.estate_reader import EstateReader
+
+    if not getattr(EstateReader, "_mga_hud_home_installed", False):
+        original_read_client = EstateReader._read_client
+
+        def patched_read_client(self, image):
+            reading = original_read_client(self, image)
+            if reading.view.page != UNKNOWN or reading.reason != "page_unrecognized":
+                return reading
+            # HOME used to require both the top-left H and a top-right
+            # Esc/Alt keycap.  After the 12-24 client update OCR here (like
+            # the startup HUD check) often reads only H although the world
+            # HUD is visibly on screen.  Accept that same standalone anchor.
+            hud = self._scan(image, 20, 10, 380, 230)
+            if "H" in self._names(hud):
+                return EstateReading(EstateView(HOME))
+            return reading
+
+        EstateReader._read_client = patched_read_client
+        EstateReader._mga_hud_home_installed = True
+
     from src.tasks.AutoEstateTask import AutoEstateTask
+
+    from src.daily_rewards import DailyRewardsRunner, RewardsError, gray
+
+    if not getattr(DailyRewardsRunner, "_mga_menu_wait_installed", False):
+        def patched_menu(self, key):
+            """Open the Esc menu without blindly re-toggling it during animation.
+
+            Upstream sends Esc while the world HUD is visible and retries after
+            only .6s if the menu is not recognised.  The menu opening animation
+            can still show the old world frame at that moment, so a second Esc
+            closes the menu again and the loop never gets to click the target.
+            Wait up to 3 seconds for the menu/point to materialise after each
+            Esc from the world, then retry from fresh observations.
+            """
+            for _ in range(5):
+                image = self._capture()
+                g = gray(image)
+                point = self.reader.menu_point(g, key)
+                if point:
+                    self._click(*point)
+                    self._wait(.45)
+                    return
+                if self.reader.is_menu(g):
+                    raise RewardsError(
+                        "The game menu is open but the target entry was not found.",
+                        code="menu",
+                    )
+                if self._is_world(image):
+                    self._press("esc")
+                    for _ in range(12):
+                        self._wait(.25)
+                        img = self._capture()
+                        gg = gray(img)
+                        point = self.reader.menu_point(gg, key)
+                        if point:
+                            self._click(*point)
+                            self._wait(.45)
+                            return
+                        if self.reader.scene(img) == "got":
+                            self._dismiss_got()
+                            break
+                    continue
+                if self.reader.scene(image) == "got":
+                    self._dismiss_got()
+                    continue
+                self._press("esc")
+                self._wait(.55)
+            raise RewardsError(
+                "The game menu did not show the target entry.", code="menu"
+            )
+
+        DailyRewardsRunner._menu = patched_menu
+        DailyRewardsRunner._mga_menu_wait_installed = True
 
     if not getattr(AutoEstateTask, "_mga_return_delay", False):
         original_send = AutoEstateTask._send

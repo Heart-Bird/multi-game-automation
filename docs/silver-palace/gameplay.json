@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-25T09:30:00+08:00",
+  "updated_at": "2026-12-25T09:56:00+08:00",
   "game": {
     "id": "silver-palace",
     "name_zh": "白银之城",
@@ -362,9 +362,9 @@
       "excludes": ["sp.coffee", "sp.cardgame"],
       "last_verified": {
         "date": "2026-12-25",
-        "run_id": "20261225-091857-7c74c507",
-        "result": "新一天实跑：sp.start completed（小月卡奖励页真实点击领取/关闭通过）；sp.target_training completed（157→37，2 场 2x，实扣 120、回执已核验）；AutoDailyTask failed partial（地产收益已核验、余额 514,964/366,032，但 HOME 60s 未确认；roam 打不开 failed 未领取；侦探行令纪事实领 pass=claimed）；sp.close completed",
-        "last_complete_run_id": "20261224-233400-f5af2600",
+        "run_id": "20261225-095218-2c7a1fee",
+        "result": "地产 HOME 返回与 Esc 菜单等待修复后首次全流程 completed：sp.start completed；sp.target_training 因 37 体力不足 60 安全跳过（0 消耗）；AutoDailyTask completed：城市地产实领 2,660/110（余额 516,049/366,170→518,712/366,280）并 Returned to the main screen，城中漫游/侦探行令 completed（nothing_ready）；sp.close completed。前两次验证见 093832 与 094309",
+        "last_complete_run_id": "20261225-095218-2c7a1fee",
         "consecutive_complete_run_ids_2026_12_24": ["20261224-232538-7a9dcb44", "20261224-233034-b04ad72c", "20261224-233400-f5af2600"]
       },
       "schedule_id": "sp-daily-2200"
@@ -471,7 +471,8 @@
     "2026-12-24 22:00 sp.start 两次停在「更新已完成，请重新启动游戏」提示页；旧 OCR match 用短词精确匹配整句而始终为空（未点确认），2026-12-24 22:55 已改为正则匹配，待更新弹窗复跑验证",
     "2026-12-24 23:01 手动启动的 sp.start 两次超时：23:07:32 已看到 H,Alt,功能轮盘 后进入 8 秒月卡宽限，但随后 OCR 只返回 H，旧逻辑反复清 world_since，225s/240s 等不到完成；23:14 已修为 H 单独可判 HUD、首次看到后计时不复位、只有实际点月卡才重置。23:14 重试 sp.start 已用只读到 H 的帧成功完成",
     "2026-12-24 23:14 重试在 sp.target_training 选实战锻炼（日常筹备），116/240 体力、1 场 2x/60；战斗后在领奖导航反复只看到背向标记且左侧偏差 -684/-688px，转 1800px 超过 180 步后失败：历练领奖视角调整超过 180 步仍未确认交互提示。verified=0、报告 stamina spent=0；目标失败导致 AutoDailyTask skipped。此领奖导航失败尚未修复",
-    "2026-12-25 09:18 新一天实跑：小月卡奖励页实领与清体力 2 场 2x（共 120）均通过；AutoDailyTask 城市地产收益已核验到账（118,530 / 4,694）但 60 秒无法确认返回 HOME，随后城中漫游打不开未领取，侦探行令纪事实领 pass=claimed；整个流程 failed partial，后续优先查地产 HOME 超时"
+    "2026-12-25 09:18 新一天实跑：小月卡奖励页实领与清体力 2 场 2x（共 120）均通过；AutoDailyTask 城市地产收益已核验到账（118,530 / 4,694）但 60 秒无法确认返回 HOME，随后城中漫游打不开未领取，侦探行令纪事实领 pass=claimed；整个流程 failed partial，后续优先查地产 HOME 超时",
+    "2026-12-25 09:24/09:52 修复并实测：城市地产 HOME 读取改为 H 单锚点，并增加 returning→HOME 的 MENU/未知画面重试；DailyRewardsRunner._menu 在世界按 Esc 后最多等 3 秒避免动画期间再按 Esc 把菜单关掉。095218-2c7a1fee 全流程 completed；093832 经历地产通过、漫游通过、行令菜单失败。两个补丁各通过一次实跑，仍需复测"
   ],
   "external_research": [
     {
@@ -571,6 +572,9 @@
     {"run_id": "20261224-232538-7a9dcb44", "outcome": "HUD 修复后首次全流程 completed：sp.start（H,Alt）；sp.target_training 实战锻炼（日常筹备），2x 实扣 60、verified=1、回世界 HUD；AutoDailyTask 地产实领/漫游领取/行令 completed；sp.close completed"},
     {"run_id": "20261224-233034-b04ad72c", "outcome": "全流程 completed：sp.start（H,Alt,功能轮盘）；清体力选英雄的道路，58 体力不足 60 安全跳过；AutoDailyTask 地产 cooldown skipped、漫游和行令 completed；sp.close completed"},
     {"run_id": "20261224-233400-f5af2600", "outcome": "全流程 completed：sp.start（H,Alt,功能轮盘）；清体力 58 体力不足 60 安全跳过；AutoDailyTask 地产实领 1,424/58、漫游和行令 completed；sp.close completed"},
-    {"run_id": "20261225-091857-7c74c507", "outcome": "新一天实跑：sp.start completed（09:20:45 点击领取、09:20:50 点击空白区域关闭，小月卡首次实际处理成功）；sp.target_training completed，英雄的道路（手法积累），157→37，2 场 2x 实扣 120、verified=2、回世界 HUD；AutoDailyTask failed partial：地产收益 118,530/4,694 到账核验、余额 514,964/366,032，但 HOME 60s 未确认；roam 打不开未领；侦探行令纪事 09:24:58 实领，pass=claimed；sp.close completed。无辅助化解日志"}
+    {"run_id": "20261225-091857-7c74c507", "outcome": "新一天实跑：sp.start completed（09:20:45 点击领取、09:20:50 点击空白区域关闭，小月卡首次实际处理成功）；sp.target_training completed，英雄的道路（手法积累），157→37，2 场 2x 实扣 120、verified=2、回世界 HUD；AutoDailyTask failed partial：地产收益 118,530/4,694 到账核验、余额 514,964/366,032，但 HOME 60s 未确认；roam 打不开未领；侦探行令纪事 09:24:58 实领，pass=claimed；sp.close completed。无辅助化解日志"},
+    {"run_id": "20261225-093832-7a35fb4c", "outcome": "地产 HOME 修复验证：sp.start completed；target_training 安全跳过（不足 60）；AutoDailyTask failed partial：城市地产实领 3,562/138、返回主界面，城中漫游 completed（登录游戏任务+20 点档），侦探行令 failed 因菜单动画期间 Esc 被重复发送。全流程失败，sp.close completed"},
+    {"run_id": "20261225-094309-41f40e43", "outcome": "环境异常：twin RDP foreground_process 为空，quick_launch 的 SetForegroundWindow 被拒绝，sp.start 两轮无 OCR 点击超时；重连 RDP host 并点桌面恢复前台后重跑。不是业务步骤失败"},
+    {"run_id": "20261225-095218-2c7a1fee", "outcome": "修复后全流程 completed：sp.start completed；target_training 因 37 体力不足 60 安全跳过；AutoDailyTask completed：城市地产实领 2,660/110 并 Returned to the main screen，城中漫游/侦探行令 completed（nothing_ready），菜单等待后成功进入侦探行令；sp.close completed"}
   ]
 }
