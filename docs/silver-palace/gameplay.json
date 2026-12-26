@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-26T00:39:00+08:00",
+  "updated_at": "2026-12-26T22:30:00+08:00",
   "game": {
     "id": "silver-palace",
     "name_zh": "白银之城",
@@ -362,10 +362,10 @@
       "excludes": ["sp.coffee", "sp.cardgame"],
       "last_verified": {
         "date": "2026-12-26",
-        "run_id": "20261226-001720-40cba2aa",
-        "result": "F 打开历练提示补按与 HOME→MENU 初次 Esc 重试修复后全流程 completed：sp.start completed；sp.target_training 因体力不足 60 安全跳过（0 消耗）；AutoDailyTask completed：首个 Esc 未生效后 3.7 秒补 Esc 成功打开菜单，城市地产实领 174,730/6,920（余额 449,512/366,280→624,245/373,200）并 Returned to the main screen，漫游 completed（100 点档已领）、侦探行令 completed/nothing_ready；sp.close completed",
-        "last_complete_run_id": "20261226-001720-40cba2aa",
-        "last_failure_run_id": "20261225-220004-5f179633",
+        "run_id": "20261226-222416-412e0806",
+        "result": "领奖越过反退补丁安装后手动全流程 completed：sp.start completed；sp.target_training 从 107/240 完成 1 场 2x、实扣 60、回执核验并回世界 HUD；AutoDailyTask completed（城市地产实领 118,436/4,232 并返回主界面，城中漫游领取 80 点档并完成任务，侦探行令无待领）；sp.close completed。本轮正常搜索直接找到右侧标记，未触发背向越界分支",
+        "last_complete_run_id": "20261226-222416-412e0806",
+        "last_failure_run_id": "20261226-220006-d6947076",
         "consecutive_complete_run_ids_2026_12_24": ["20261224-232538-7a9dcb44", "20261224-233034-b04ad72c", "20261224-233400-f5af2600"]
       },
       "schedule_id": "sp-daily-2200"
@@ -471,11 +471,13 @@
     "2026-12-22 22:00 sp.start 因账号停在手机号+验证码登录页而两次失败；没有处理验证码，也没有证据表示月卡页触发",
     "2026-12-24 22:00 sp.start 两次停在「更新已完成，请重新启动游戏」提示页；旧 OCR match 用短词精确匹配整句而始终为空（未点确认），2026-12-24 22:55 已改为正则匹配，待更新弹窗复跑验证",
     "2026-12-24 23:01 手动启动的 sp.start 两次超时：23:07:32 已看到 H,Alt,功能轮盘 后进入 8 秒月卡宽限，但随后 OCR 只返回 H，旧逻辑反复清 world_since，225s/240s 等不到完成；23:14 已修为 H 单独可判 HUD、首次看到后计时不复位、只有实际点月卡才重置。23:14 重试 sp.start 已用只读到 H 的帧成功完成",
-    "2026-12-24 23:14 重试在 sp.target_training 选实战锻炼（日常筹备），116/240 体力、1 场 2x/60；战斗后在领奖导航反复只看到背向标记且左侧偏差 -684/-688px，转 1800px 超过 180 步后失败：历练领奖视角调整超过 180 步仍未确认交互提示。verified=0、报告 stamina spent=0；目标失败导致 AutoDailyTask skipped。此领奖导航失败尚未修复",
+    "2026-12-24 23:14 重试在 sp.target_training 选实战锻炼（日常筹备），116/240 体力、1 场 2x/60；战斗后在领奖导航反复只看到背向标记且左侧偏差 -684/-688px，转 1800px 超过 180 步后失败。2026-12-26 22:00 再次同型复现（左侧 -636px 与背向标记交替）；已包装 TrainingFlow._approach_scan，在越界 scan 后保留侧向/档位记忆并反向退到下一细档。模拟通过，尚待真实复现触发验证",
     "2026-12-25 09:18 新一天实跑：小月卡奖励页实领与清体力 2 场 2x（共 120）均通过；AutoDailyTask 城市地产收益已核验到账（118,530 / 4,694）但 60 秒无法确认返回 HOME，随后城中漫游打不开未领取，侦探行令纪事实领 pass=claimed；整个流程 failed partial，后续优先查地产 HOME 超时",
     "2026-12-25 09:24/09:52 修复并实测：城市地产 HOME 读取改为 H 单锚点，并增加 returning→HOME 的 MENU/未知画面重试；DailyRewardsRunner._menu 在世界按 Esc 后最多等 3 秒避免动画期间再按 Esc 把菜单关掉。095218-2c7a1fee 全流程 completed；093832 经历地产通过、漫游通过、行令菜单失败。两个补丁各通过一次实跑，仍需复测",
     "2026-12-25 22:00 定时失败：入口 F 开启历练 单次按键未生效，5s 后报未确认最高已解锁难度或标价；已加 open_prompt 的 F 有限补按（12-26 00:10 重跑首按生效，清体力3场180）。12-26 00:15 又见 HOME→MENU 首次 Esc 无响应导致 MENU 60s 超时，已加 expected=MENU 的3秒补 Esc；00:17 实跑 completed。两项均为有限重试，不能保证消除游戏瞬时输入丢失",
-    "2026-12-26 00:34 人工只读巡检：主界面红点只见城中大事（十四日推演第11天待领取）、邮件（12/1000，首封100金币附件，有领取/领取全部）和地产（00:19领取后又开始累积）；阶段计划无红点但阶段8完成4/6、剩希尔伯特旅馆辉煌岁月难度V 0/1和中心环塔探索20% 5/20未达；城中漫游六项进度任务未做但积分130、20-100档全已勾选，无漏领；假想实验、希尔伯特旅馆每周积分、基础训练等周期内容未完成。邮件和十四日推演未领，流程不覆盖"  ],
+    "2026-12-26 00:34 人工只读巡检：主界面红点只见城中大事（十四日推演第11天待领取）、邮件（12/1000，首封100金币附件，有领取/领取全部）和地产（00:19领取后又开始累积）；阶段计划无红点但阶段8完成4/6、剩希尔伯特旅馆辉煌岁月难度V 0/1和中心环塔探索20% 5/20未达；城中漫游六项进度任务未做但积分130、20-100档全已勾选，无漏领；假想实验、希尔伯特旅馆每周积分、基础训练等周期内容未完成。邮件和十四日推演未领，流程不覆盖",
+    "2026-12-26 22:00 定时 sp.target_training 失败：英雄的道路（手法积累）163/240，第一场 2x 成功核验收据并显示 103/240，用结算页再战第二场；战后领奖导航在「左侧 -636px」和「背向标记，向右1800」之间交替直到180步上限，failed、verified=1/spent=60；第二场未扣体力（22:26 重开读为107/240）。AutoDailyTask skipped，sp.close completed。worker 已加越界反退补丁，模拟通过；22:24 手动全流程 completed（本轮只跑1场、未触发该分支），补丁仍待真实越界复现验证"
+  ],
   "external_research": [
     {
       "name": "Els00Qan/ok-sp",
@@ -581,6 +583,8 @@
     {"run_id": "20261225-220004-5f179633", "outcome": "22:00 定时失败：sp.start completed；sp.target_training 英雄的道路（手法积累）163/240、计划1场2x/60，快速移动后在 F 开启历练 入口按 F 但未进入难度页，failed 未确认最高已解锁难度或标价，verified=0/spent=0；AutoDailyTask skipped，sp.close completed"},
     {"run_id": "20261226-001042-1919feb1", "outcome": "F 补按补丁后重跑：sp.start completed；sp.target_training completed 3场2x（185→125→65→5，实扣180，全核验、回HUD）；AutoDailyTask failed（地产 MENU 60s 超时，首个Esc丢失）但漫游completed（150体力任务+60点档），侦探行令 claimed（纪事、行录都一键收取）；sp.close completed"},
     {"run_id": "20261226-001720-40cba2aa", "outcome": "HOME→MENU Esc重试后全流程 completed：sp.start completed；target_training 体力不足60安全跳过；AutoDailyTask completed 地产实领174,730/6,920、余额449,512/366,280→624,245/373,200、Returned to main screen，漫游completed，行令nothing_ready；sp.close completed"},
-    {"run_id": "20261226-003234-7cc7b8bc", "outcome": "人工只读巡检（仅sp.start，未领取任何东西）：主界面红点=城中大事(十四日推演第11天待领取)/邮件(12封，首封100金币附件，有领取全部)/地产(再次累积)；阶段计划4/6未达；城中漫游积分130且20-100档已全领，但六项进度任务未完成；历练体力9/240、告别与焚毁周剩2/3；希尔伯特旅馆2000/3000；假想实验头脑风暴0/7长期课题8/10；作战范5个基础训练未做；委托暂无。巡检后sp.close completed"}
+    {"run_id": "20261226-003234-7cc7b8bc", "outcome": "人工只读巡检（仅sp.start，未领取任何东西）：主界面红点=城中大事(十四日推演第11天待领取)/邮件(12封，首封100金币附件，有领取全部)/地产(再次累积)；阶段计划4/6未达；城中漫游积分130且20-100档已全领，但六项进度任务未完成；历练体力9/240、告别与焚毁周剩2/3；希尔伯特旅馆2000/3000；假想实验头脑风暴0/7长期课题8/10；作战范5个基础训练未做；委托暂无。巡检后sp.close completed"},
+    {"run_id": "20261226-220006-d6947076", "outcome": "22:00 定时 failed：sp.start completed；sp.target_training 英雄的道路（手法积累）163/240，第一场2x成功核验收据、103/240；结算页再来一次后第二场进入战斗，战后领奖导航在左侧-636px与背向标记向右1800间循环至180步 failed，verified=1/spent=60（第二场未扣体力，22:26 重开读107/240）；AutoDailyTask skipped、sp.close completed"},
+    {"run_id": "20261226-222416-412e0806", "outcome": "领奖越界反退补丁安装后的手动全流程 completed：sp.start completed；sp.target_training 从107/240完成1场2x实扣60、回执核验、回世界HUD；AutoDailyTask completed（城市地产实领118,436/4,232并返回主界面，漫游领取80点档并完成任务，侦探行令nothing_ready）；sp.close completed。本轮未触发背向越界分支，仅证明补丁不影响正常路径"}
   ]
 }

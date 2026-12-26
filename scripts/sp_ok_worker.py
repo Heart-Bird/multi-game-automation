@@ -1072,6 +1072,35 @@ def _install_cultivation_stamina_task():
         training_flow.TrainingFlow.send = _send_with_open_prompt_retry
         training_flow._sp_open_prompt_retry_patch = True
 
+    # A coarse steering turn can carry the camera just past the reward crest.
+    # The next frame is then ``reward_scan`` (only the behind/overshot crest
+    # remains), and upstream resets both its side and turn-level memory before
+    # turning a full 1800 px right.  If the coarse turn was to the left this
+    # exactly undoes it: left 1800 -> scan -> right 1800 -> the same left
+    # -636px frame, forever, until the 180-turn limit.  Keep the memory across
+    # that scan and reverse by the next finer step.  A scan after a plain
+    # search has last_action == "scan" and still uses upstream's full sweep.
+    if not getattr(training_flow, "_sp_reward_overshoot_patch", False):
+        _original_approach_scan = training_flow.TrainingFlow._approach_scan
+
+        def _approach_scan_with_finer_reverse(self, view, state, prompt):
+            if (state.last_action == "turn"
+                    and state.last_side in ("left", "right")):
+                opposite = "right" if state.last_side == "left" else "left"
+                self._report_navigation(
+                    "领奖标记越过后消失，保留转向记忆并反向小幅回正"
+                )
+                # ``_approach_turn`` treats a side flip as a medium/fine
+                # correction and keeps increasing the level on further flips.
+                # Feed it the side we now need instead of resetting to coarse.
+                reverse_view = training_flow.Scene("reward_" + opposite + "_small")
+                self._approach_turn(reverse_view, state)
+                return view, False
+            return _original_approach_scan(self, view, state, prompt)
+
+        training_flow.TrainingFlow._approach_scan = _approach_scan_with_finer_reverse
+        training_flow._sp_reward_overshoot_patch = True
+
     class SpCultivationStaminaTask(AutoTrainingTask):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
