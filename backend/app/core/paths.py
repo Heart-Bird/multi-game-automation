@@ -13,6 +13,7 @@ APPS_DIR = PROJECT_ROOT / "apps"
 TOOLS_DIR = PROJECT_ROOT / ".tools"
 DOWNLOADS_DIR = TOOLS_DIR / "downloads"
 FLOW_RUNS_DIR = TOOLS_DIR / "flow-runs"
+AUTO_REPAIR_DIR = TOOLS_DIR / "auto-repair"
 PLATFORM_DIR = TOOLS_DIR / "platform"
 CATALOG_CACHE_DIR = PLATFORM_DIR / "catalog-cache"
 BACKUP_DIR = PLATFORM_DIR / "backups"
@@ -66,6 +67,7 @@ def ensure_dirs() -> None:
         TOOLS_DIR,
         DOWNLOADS_DIR,
         FLOW_RUNS_DIR,
+        AUTO_REPAIR_DIR,
         PLATFORM_DIR,
         CATALOG_CACHE_DIR,
         BACKUP_DIR,

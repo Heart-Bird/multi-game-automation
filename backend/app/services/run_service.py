@@ -17,6 +17,7 @@ from app.core.flow_pause import FlowPause
 from app.core.paths import FLOW_RUNS_DIR, SESSION_LABELS, SessionTarget, ensure_dirs
 from app.core.storage import storage, utc_now_iso
 from app.services.catalog_service import catalog_service
+from app.services.auto_repair_service import auto_repair_service
 from app.services.flow_service import flow_service
 from app.services.twin_controller import twin_controller
 
@@ -300,6 +301,14 @@ class RunService:
                 if error_msg:
                     summary_lines.append(f"异常：{error_msg}")
                 _send_dingtalk(settings["dingtalk_webhook"], "\n".join(summary_lines))
+
+            # Failure hook: enqueue a bounded DSH repair incident.  It runs in
+            # its own thread and must never block or fail Flow finalization.
+            if finished:
+                try:
+                    auto_repair_service.on_run_finished(finished)
+                except Exception:
+                    pass
 
     @staticmethod
     def _with_pause_state(run: dict[str, Any]) -> dict[str, Any]:

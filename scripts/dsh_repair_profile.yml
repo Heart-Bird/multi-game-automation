@@ -1,0 +1,16 @@
+# One-shot DSH repair profile overlay.  Boot it with ``--patch`` on the
+# dedicated ``sp-repair`` profile (seeded once from the shipped headless
+# template).  The shipped headless bundle deliberately disables the stored
+# desktop login; these rows re-enable it for local, unattended repair sessions.
+- id: credentials
+  disabled: false
+- id: authorization
+  disabled: false
+- id: deepseek-account
+  disabled: false
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: deepseek-account
+    model: deepseek-flash
+    reasoningEffort: high

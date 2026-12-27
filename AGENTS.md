@@ -51,6 +51,13 @@
   其中有的只适用于某个上游版本，和现网冲突时以实际日志为准并记录差异。
 - 截图/日志可能带 UID、账号信息；不要把原始敏感截图或日志提交，也不要写入知识文档。
   仓库里 `.guide-research/` 是未跟踪的网页资料，不当成已确认事实，也不提交。
+- **失败自动修复 hook（2026-12-27 接入）**：`RunService._execute_thread` 终态调用
+  `auto_repair_service.on_run_finished`；目前只接 `sp-daily` 的定时 `failed`，每个原 run 最多
+  一个 `sp-repair` DSH headless 修复会话并最多自动重跑一次，重跑失败不递归；日上限 `2`。
+  事故、状态、DSH 日志在 `.tools/auto-repair/incidents/<run_id>/`，配置在
+  `.tools/auto-repair/config.json`。自动修复只允许改 `scripts/`、`docs/`、`backend/tests/`、
+  `AGENTS.md`；不要放开 `flows/`、领取/倍率、流程顺序或已加载的 `backend/app/` 代码。
+  细节与验证边界见 `docs/auto-repair.md`；修改服务代码后需重启平台后端才生效。
 
 ## 常用校验
 

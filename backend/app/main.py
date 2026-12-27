@@ -21,6 +21,7 @@ from app.core.paths import FLOW_RUNS_DIR, FRONTEND_DIST_DIR, SERVER_PORT, Sessio
 from app.core.storage import storage
 from app.core.web_auth import WebAuthMiddleware
 from app.services.catalog_service import catalog_service
+from app.services.auto_repair_service import auto_repair_service
 from app.services.flow_service import flow_service
 from app.services.run_service import run_service
 from app.services.scheduler import scheduler_service
@@ -33,6 +34,7 @@ async def lifespan(_app: FastAPI):
     ensure_dirs()
     event_bus.bind_loop(asyncio.get_running_loop())
     await asyncio.to_thread(run_service.recover_runs)
+    auto_repair_service.start()
     scheduler_service.start()
     yield
     scheduler_service.stop()
