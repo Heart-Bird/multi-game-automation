@@ -1,6 +1,6 @@
-﻿# 白银之城（Silver Palace）玩法与自动化记录
+# 白银之城（Silver Palace）玩法与自动化记录
 
-> 维护快照：2026-12-26 22:30（Asia/Shanghai）
+> 维护快照：2026-12-27 15:42（Asia/Shanghai）
 > 结构化数据：[gameplay.json](gameplay.json)
 > 本机环境：简体中文 PC 客户端 1.0.0.36，1920×1080，Windows 子会话；OK-SPA v0.15.8
 >
@@ -55,7 +55,7 @@
 | **红藤卡牌** | Esc → 城中动向 → 万能事务 → 红藤秘弈 → 快速移动 → 牌桌 W/F | 默认跳过领奖则不耗；领奖耗空闲行程 | `sp.cardgame` → `AutoCardGameTask`；`sp-cardgame.json` | **live**：进入、续局、最高难度、出牌；已开启 `Claim Rewards=true` 并触发领奖流程 |
 | 皇家骑术竞技赛 | 待确认（消耗自由时间） | 自由时间/行程 | 本平台未接入；[Xicheng-Z/ok-sp](https://github.com/Xicheng-Z/ok-sp) 有对应自动任务 | 未验证 |
 | 侦破高危人员 | 待确认（消耗自由时间） | 自由时间/行程 | 本平台未接入，公开项目中未见成熟实现 | 未验证 |
-| 希尔伯特旅馆 | 待确认 | 住宿激励消耗体力；其他项目文档写单局预算默认 60 | 本平台未接入；Els00Qan/ok-sp 有自动化（含预算） | 未验证 |
+| 希尔伯特旅馆 | Esc → 待办事项 → 希尔伯特旅馆 → 旅馆卡片 → F 入口 → 大厅 → 层级页 → 登记入住/续订 | 住宿激励领取才耗体力；默认关闭，不扣 | 新节点 **`sp.hotel`** → 独立 Els00Qan/ok-sp v0.2.27 引擎；内置 Flow **`sp-hotel`**（不自动启动游戏） | **2026-12-27 live 部分通过**：实际进入/续订、钩索过门、清掉第 1 间、选卡并到进度 2/12；第 2 间后超时循环，手动停止，未全通。详见 [hotel.md](hotel.md) |
 | 自动战斗 / 化解 / 闪避 / 跳过剧情 / 收集线索 | 游戏内系统，不是独立入口玩法 | 不直接消耗体力 | OK-SPA 上游有部分触发任务；本平台未做成独立 Flow 节点 | 参考上游文档 |
 
 ### 城市地产的实跑注意点
@@ -123,12 +123,19 @@
 - `sp.coffee` 默认使用 `Mode=Daily`；还支持速刷（5 杯一轮）、峰值模式；会实际营业并领奖，但不会购买/补充体力，体力不足时取消并停止。
 - v0.15.8 的 `docs/coffee.md` 已写明可从大世界或主菜单自动前往；此前旧版文档要求先手动进入营业界面。**本机尚未亲自验证，别把它当成已验证。**
 
+### 希尔伯特旅馆（`sp.hotel`）
+
+- 2026-12-27 已把 Els00Qan/ok-sp v0.2.27 的旅馆引擎单独装到 `.tools/Els-OK-SP/`，通过平台节点 `sp.hotel` 调用；不改我们现有的 OK-SPA v0.15.8 源码。详见 [hotel.md](hotel.md)。
+- 该 Flow 要求游戏已打开（不自带 `sp.start`），默认辉煌岁月层级/难度IV、保留已有队伍、不领住宿激励（不耗体力）；默认开启过门钩索（测试）。`sp.hotel` 的失败挂起队列由桥接器下一次运行时安全清理。
+- 本机为 RDP/双会话 OCR 延迟做了两个版本内精确适配（`HOTEL_ACTION_TTL` 0.4→5.0、`NAV_RECHECK_MAX` 2→5），`background=false`。**已实际从 1/12 打到 2/12、完成一间战斗并选卡；第 2 间后出现超时循环，15:41 手动停止，未全通、未验证退房返回。**
+
 ## 4. 当前内置 Flow
 
 | Flow | 文件 | 有效步骤 | 最近验证 |
 |---|---|---|---|
 | 白银之城每日流程 | [flows/sp-daily.json](../../flows/sp-daily.json) | `sp.start` (retry 1) → `sp.target_training` → `AutoDailyTask` → finally `sp.close` | 2026-12-24 23:25–23:37 连续 3 次 completed；12-25 09:52、12-26 00:17 修复后 completed；但 12-25 22:00 定时运行在 `sp.target_training` 入口 `F 开启历练` 后报 `未确认最高已解锁难度或标价`，日常 skipped；12-26 00:10 重跑清体力 3 场 2x（180）通过，而日常地产 MENU 超时；加入 HOME→MENU 补 Esc 后 00:17 completed |
 | 白银之城·红藤卡牌 | [flows/sp-cardgame.json](../../flows/sp-cardgame.json) | `sp.start` (`Enter Redvine=true`, retry 1, timeout 720) → `AutoCardGameTask` → finally `sp.close` | 2026-12-20 22:04/22:19 进行中/实领过奖励 |
+| 白银之城·希尔伯特旅馆 | [flows/sp-hotel.json](../../flows/sp-hotel.json) | `sp.hotel`（需游戏已打开；timeout 3600）→ finally `sp.close` | **部分通过，未全通**：2026-12-27 15:35–15:41 从 1/12 清掉第 1 间到 2/12，选卡成功；第 2 间后循环超时，手动 cancelled；详见 [hotel.md](hotel.md) |
 
 ### 每日流程的实际配置
 
@@ -152,6 +159,8 @@
 |---|---|
 | [flows/sp-daily.json](../../flows/sp-daily.json) | 每日流程配置（城市地产 + 城中漫游 + 按培养目标清体力） |
 | [flows/sp-cardgame.json](../../flows/sp-cardgame.json) | 红藤流程配置（领奖已开启） |
+| [flows/sp-hotel.json](../../flows/sp-hotel.json) | 希尔伯特旅馆 Flow（需先打开游戏；默认辉煌岁月IV、钩索开启、无住宿激励） |
+| [backend/app/adapters/sp_hotel.py](../../backend/app/adapters/sp_hotel.py) | 平台 `sp.hotel` 桥接：旅馆参数、独立引擎调用、本地延迟适配、失败队列清理、日志/停止 |
 | [scripts/sp_ok_worker.py](../../scripts/sp_ok_worker.py) | 在 OK-SPA 虚拟环境里无头运行任务的包装器；拥有 `SpStartTask`（登录、更新提示、主界面等待、红藤入口）、`SpCultivationStaminaTask`（培养目标读取 + `AutoTrainingTask` 交接）及红藤/地产/历练的兼容补丁 |
 | [scripts/sp_session.py](../../scripts/sp_session.py) | 当前子会话的白银之城进程/窗口辅助 |
 | [scripts/sp_quick_launch.py](../../scripts/sp_quick_launch.py) | 启动助手：只认当前会话的游戏，调用直接启动握手并保持进程存活；被流程启动器调用 |
@@ -160,7 +169,7 @@
 | `.tools/OK-SPA/working` | 本机 OK-SPA 上游源码 v0.15.8（**未提交**，被工具更新覆盖）；上游文档在 `docs/` |
 | `backend/app/services/flow_runner_worker.py` | 依次执行 Flow 节点，支持 retry 和 finally |
 | `backend/app/services/twin_controller.py` | 启动透明 RDP 宿主、初始化子会话代理、提供 `/flow/start` 等代理接口 |
-| `backend/app/services/catalog_service.py` | 平台节点/旧别名映射（`sp.start/sp.daily/sp.estate/sp.coffee/sp.cardgame/sp.close`，以及自定义 `sp.target_training`） |
+| `backend/app/services/catalog_service.py` | 平台节点/旧别名映射（`sp.start/sp.daily/sp.estate/sp.coffee/sp.cardgame/sp.close`，以及自定义 `sp.target_training`、`sp.hotel`） |
 
 ### 兼容补丁（为何不能只跟上 OK-SPA 上游）
 

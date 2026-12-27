@@ -67,3 +67,9 @@ python -B scripts/run_flow.py --task sp.coffee
 python -B scripts/run_flow.py --flow flows/sp-cardgame.json --plan
 python -B scripts/run_flow.py --flow flows/sp-cardgame.json
 ```
+
+## 白银之城·希尔伯特旅馆专用 Flow
+
+[旅馆流程](sp-hotel.json) 只有一个 `sp.hotel` 步骤，finally 为 `sp.close`。它**不自动启动游戏**：请先让游戏保持打开（大世界、旅馆大厅/层级页或房间内均可），再在平台「编排」页运行；未打开时会失败并提示先运行「打开白银之城」。平台节点 `sp.hotel` 调用单独安装的 Els00Qan/ok-sp v0.2.27 便携包（`.tools/Els-OK-SP`），由平台子会话的 Flow worker 托管；旧的 `scripts/run_flow.py` 不执行这个节点。
+
+内置 Flow 固定 `辉煌岁月层级`、`难度 IV`、保留已有配队，开启自动开战/自动选卡过门/返回大世界和测试钩索，关闭住宿激励领取（不耗体力）。节点自身默认难度是沿用当前。早期实跑只到进度 `1/12 → 2/12`（清掉第1间、选卡成功），第2间后超时循环，手动取消；**尚未全通，也未验证退房返回大世界**。入口、预算、本机延迟适配和全部失败点见 [`docs/silver-palace/hotel.md`](../docs/silver-palace/hotel.md)。

@@ -16,6 +16,12 @@ from app.adapters.introspect_petit import (
 )
 from app.adapters.introspect_sp import CATALOG_SCHEMA as SP_CATALOG_SCHEMA
 from app.adapters.schema_utils import build_fields_schema
+from app.adapters.sp_hotel import (
+    HOTEL_CONFIG_TYPES,
+    HOTEL_DEFAULTS,
+    HOTEL_DESCRIPTIONS,
+    HOTEL_LABELS,
+)
 from app.core.paths import (
     BACKEND_DIR,
     CATALOG_CACHE_DIR,
@@ -72,6 +78,7 @@ LEGACY_TASK_MAP: dict[str, tuple[str, str, dict[str, Any]]] = {
     "sp.estate": ("ok-spa", "AutoEstateTask", {}),
     "sp.coffee": ("ok-spa", "AutoCoffeeTask", {"Mode": "Daily"}),
     "sp.cardgame": ("ok-spa", "AutoCardGameTask", {"Claim Rewards": False}),
+    "sp.hotel": ("ok-spa", "sp.hotel", {}),
     "sp.close": ("ok-spa", "sp.close", {}),
 }
 
@@ -403,6 +410,30 @@ def _sp_extra_nodes() -> list[dict[str, Any]]:
                 },
             ),
             "default_timeout_sec": 1800,
+        },
+        {
+            "id": "ok-spa:sp.hotel",
+            "tool_id": "ok-spa",
+            "task_key": "sp.hotel",
+            "class_name": "SpHilbertHotelTask",
+            "title": "希尔伯特旅馆（自动开战/选卡/过门）",
+            "description": (
+                "需先有已打开的白银之城游戏（本节点不启动游戏，可从大世界/大厅/层级页/房间内接手）。"
+                "调用独立的 Els00Qan/ok-sp 旅馆自动化：自动靠近沙漏开战、按阵容与增益选卡、自动过门、"
+                "通关后退房返回大世界。默认辉煌岁月层级、沿用当前难度和已有配队；"
+                "住宿激励默认关闭，不消耗体力。"
+            ),
+            "category": "custom",
+            "config_file": None,
+            "default_config": dict(HOTEL_DEFAULTS),
+            "saved_config": {},
+            "fields": build_fields_schema(
+                HOTEL_DEFAULTS,
+                HOTEL_CONFIG_TYPES,
+                HOTEL_DESCRIPTIONS,
+                HOTEL_LABELS,
+            ),
+            "default_timeout_sec": 3600,
         },
     ]
 

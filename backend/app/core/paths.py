@@ -43,6 +43,16 @@ OK_SPA_WORKING_DIR = OK_SPA_DIR / "working"
 OK_SPA_VERSION_FILE = OK_SPA_DIR / "version.json"
 OK_SPA_CONFIGS_DIR = OK_SPA_WORKING_DIR / "configs"
 
+# Standalone Els00Qan/ok-sp portable installation used only as the hotel
+# automation engine behind the platform's ``sp.hotel`` node.  It lives
+# separately from the upstream OK-SPA checkout and is not imported into it.
+ELS_OK_SP_DIR = TOOLS_DIR / "Els-OK-SP"
+ELS_OK_SP_PACKAGE_DIR = ELS_OK_SP_DIR / "ok-sp"
+ELS_OK_SP_APP_DIR = ELS_OK_SP_PACKAGE_DIR / "data" / "apps" / "ok-sp"
+ELS_OK_SP_PYTHON = ELS_OK_SP_APP_DIR / "python" / "python.exe"
+ELS_OK_SP_WORKING_DIR = ELS_OK_SP_APP_DIR / "working"
+ELS_OK_SP_APP_JSON = ELS_OK_SP_APP_DIR / "app.json"
+
 MAA_PETIT_DIR = TOOLS_DIR / "MaaPetit"
 MAA_PETIT_PYTHON = MAA_PETIT_DIR / "python" / "python.exe"
 MAA_PETIT_INTERFACE_FILE = MAA_PETIT_DIR / "interface.json"

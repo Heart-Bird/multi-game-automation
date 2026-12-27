@@ -7,8 +7,8 @@
 - **白银之城（Silver Palace）玩法、入口、资源消耗和自动化映射**：先读
   [`docs/silver-palace/README.md`](docs/silver-palace/README.md)，机器可读副本是
   [`docs/silver-palace/gameplay.json`](docs/silver-palace/gameplay.json)。这两份是当前平台的白银之城知识入口。
-- 白银之城当前 Flow：[`flows/sp-daily.json`](flows/sp-daily.json)、[`flows/sp-cardgame.json`](flows/sp-cardgame.json)；
-  说明见 [`flows/README.md`](flows/README.md)。
+- 白银之城当前 Flow：[`flows/sp-daily.json`](flows/sp-daily.json)、[`flows/sp-cardgame.json`](flows/sp-cardgame.json)、
+  [`flows/sp-hotel.json`](flows/sp-hotel.json)；说明见 [`flows/README.md`](flows/README.md) 与 [`docs/silver-palace/hotel.md`](docs/silver-palace/hotel.md)。
 - 更早的外部工具/大世界调研：[`research/`](research/)（快照，不能代替上面的当前状态）。
 - 平台运行时主要入口：`backend/app/services/flow_runner_worker.py`、`flow_service.py`、`twin_controller.py`；
   节点/旧别名映射在 `catalog_service.py`。
@@ -40,6 +40,7 @@
   - 2026-12-26 00:15 训练后 `AutoDailyTask` 首个 HOME→MENU Esc 丢失，60 秒读不到 MENU（地产 failed）。已把 `EstateRun._recover` 的补 Esc 扩展到非 returning 且 expected=MENU：3 秒读不到就补一次 ESC，读到 MENU 不会触发。00:17 实跑中 00:19:17.076 首个 Esc 未生效，3.7 秒后补 Esc 打开菜单，地产实领并回主界面，全流程 completed。
   - 2026-12-26 00:34 人工只读巡检（只 sp.start 并截图，未领任何东西；sp.close 收尾）：主界面红点只有 城中大事（十四日推演第11天待领取）、邮件（12/1000，首封100金币附件，有领取/领取全部）、地产（00:19 领取后又开始累积）。阶段计划无红点：阶段8完成4/6，未达；城中漫游积分130、20–100档全勾但六项任务行仍是前往/进行中；历练体力9/240，告别与焚毁周次数2/3；希尔伯特旅馆每周积分2000/3000；假想实验0/7、8/10；作战范式基础训练未做；委托暂无。每日流程目前不覆盖邮件、十四日推演签到和后续再次累积的地产。
   - 咖啡工坊：平台节点已存在但尚未本机实跑；验证先用独立 Flow 和小预算，不要直接塞进每日流程。
+  - 希尔伯特旅馆：2026-12-27 新接 `sp.hotel`（[`backend/app/adapters/sp_hotel.py`](backend/app/adapters/sp_hotel.py)），调用单独的 `.tools/Els-OK-SP` v0.2.27 便携包，不是我们的 OK-SPA v0.15.8 任务；内置 `sp-hotel` Flow 要求游戏已打开、默认辉煌岁月 IV / 不领住宿激励 / 开启测试钩索。桥接器会幂等给 `.tools` 该副本打前台 OCR 延迟适配（TTL 5s、NAV_RECHECK_MAX 5s）并在安全时清理上次失败留下的 hotel-only 队列。**live 只到 1/12→2/12（清第1间、选卡成功），第2间后超时循环、手动停止，未全通**；报告时不要把节点存在说成旅馆已全通。
   - `AutoDailyTask` 的 `Read Only (No Claim)` / 领取守卫涉及真实资源；未经用户明确要求不要扩大领取范围。
   - `AutoDailyTask` 的城市地产在 2026-12-20 23:18/23:27 曾等待 MENU 60 秒超时（延后开始可领取但等 HOME 超时）；2026-12-21 上午两次完整流程（09:07、09:13）实际领取并返回成功，但 22:00 定时运行又复现 60 秒 MENU 超时，根因仍未确认；复测每日流程时优先核对地产。
 - 运行中的自动化不能随意打断。修改 Flow 文件/脚本不会热更新已启动的任务；要生效需用户同意后停止并重新运行。

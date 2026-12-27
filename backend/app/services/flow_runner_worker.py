@@ -481,6 +481,15 @@ class SpSessionRuntime:
             except RuntimeError as exc:
                 return "failed", str(exc)
             return close_game(self.session, game)
+        if task == "sp.hotel":
+            # The hotel engine is the standalone Els00Qan portable package,
+            # invoked in this same child-session/elevated worker context.  It
+            # does not use the older OK-SPA checkout or its task classes.
+            if self.find_game() is None:
+                return "failed", "分身中的白银之城未启动，请先运行「打开白银之城」。"
+            from app.adapters.sp_hotel import run_hotel
+
+            return run_hotel(step, prefix, stop_flag, self.settings)
         if not OK_SPA_PYTHON.is_file() or not (OK_SPA_WORKING / "main.py").is_file():
             return "failed", f"找不到源码版 OK-SPA：{OK_SPA_WORKING}"
         if self._worker_running():
