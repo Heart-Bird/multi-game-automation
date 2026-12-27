@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "name": "白银之城·希尔伯特旅馆",
-  "description": "要求白银之城已经打开（如在世界、旅馆大厅、层级页或房间内）。调用 Els00Qan/ok-sp 的旅馆自动化：自动开战、按阵容和增益选卡、过门、通关后退房返回大世界，最后关闭游戏。本 Flow 固定使用已解锁的辉煌岁月层级/难度IV，保留已有配队；过门钩索（测试）已开启；住宿激励默认关闭，不消耗体力。",
+  "description": "要求白银之城已经打开（如在世界、旅馆大厅、层级页或房间内）。调用 Els00Qan/ok-sp v0.2.28 的旅馆自动化：自动开战、按阵容和增益选卡、步行过门、通关后退房返回大世界，最后关闭游戏。本 Flow 固定使用已解锁的辉煌岁月层级/难度IV，保留已有配队；过门钩索（测试）关闭；住宿激励默认关闭，不消耗体力。",
   "steps": [
     {
       "id": "hotel",
@@ -12,15 +12,16 @@
       "retry": 0,
       "timeout_sec": 3600,
       "config_overrides": {
-        "background": false,
+        "background": true,
         "hotel_level": "辉煌岁月层级",
         "hotel_difficulty": 4,
         "hotel_team": 0,
+        "hotel_mode": "full",
         "auto_combat": true,
         "hotel_start": true,
         "hotel_route": true,
         "hotel_return": true,
-        "hotel_grapple": true,
+        "hotel_grapple": false,
         "hotel_claim": false,
         "hotel_budget": 60,
         "hotel_double": false,

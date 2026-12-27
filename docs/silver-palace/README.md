@@ -1,6 +1,6 @@
 # 白银之城（Silver Palace）玩法与自动化记录
 
-> 维护快照：2026-12-27 15:42（Asia/Shanghai）
+> 维护快照：2026-12-27 17:52（Asia/Shanghai）
 > 结构化数据：[gameplay.json](gameplay.json)
 > 本机环境：简体中文 PC 客户端 1.0.0.36，1920×1080，Windows 子会话；OK-SPA v0.15.8
 >
@@ -55,7 +55,7 @@
 | **红藤卡牌** | Esc → 城中动向 → 万能事务 → 红藤秘弈 → 快速移动 → 牌桌 W/F | 默认跳过领奖则不耗；领奖耗空闲行程 | `sp.cardgame` → `AutoCardGameTask`；`sp-cardgame.json` | **live**：进入、续局、最高难度、出牌；已开启 `Claim Rewards=true` 并触发领奖流程 |
 | 皇家骑术竞技赛 | 待确认（消耗自由时间） | 自由时间/行程 | 本平台未接入；[Xicheng-Z/ok-sp](https://github.com/Xicheng-Z/ok-sp) 有对应自动任务 | 未验证 |
 | 侦破高危人员 | 待确认（消耗自由时间） | 自由时间/行程 | 本平台未接入，公开项目中未见成熟实现 | 未验证 |
-| 希尔伯特旅馆 | Esc → 待办事项 → 希尔伯特旅馆 → 旅馆卡片 → F 入口 → 大厅 → 层级页 → 登记入住/续订 | 住宿激励领取才耗体力；默认关闭，不扣 | 新节点 **`sp.hotel`** → 独立 Els00Qan/ok-sp v0.2.27 引擎；内置 Flow **`sp-hotel`**（不自动启动游戏） | **2026-12-27 live 部分通过**：实际进入/续订、钩索过门、清掉第 1 间、选卡并到进度 2/12；第 2 间后超时循环，手动停止，未全通。详见 [hotel.md](hotel.md) |
+| 希尔伯特旅馆 | Esc → 待办事项 → 希尔伯特旅馆 → 旅馆卡片 → F 入口 → 大厅 → 层级页 → 登记入住/续订 | 住宿激励领取才耗体力；默认关闭，不扣 | 新节点 **`sp.hotel`** → 独立 Els00Qan/ok-sp v0.2.28 main 引擎；内置 Flow **`sp-hotel`**（不自动启动游戏） | **2026-12-27 17:29–17:49 live 全通（从 5/12 接手）**：自动走完 12/12 → 退房结算 → 返回大世界，`sp.hotel=completed`；未领住宿激励。此前到 5/12 的调试有手动辅助，尚未另跑一次从新入住 1/12 开始的整局回归。详见 [hotel.md](hotel.md) |
 | 自动战斗 / 化解 / 闪避 / 跳过剧情 / 收集线索 | 游戏内系统，不是独立入口玩法 | 不直接消耗体力 | OK-SPA 上游有部分触发任务；本平台未做成独立 Flow 节点 | 参考上游文档 |
 
 ### 城市地产的实跑注意点
@@ -125,9 +125,9 @@
 
 ### 希尔伯特旅馆（`sp.hotel`）
 
-- 2026-12-27 已把 Els00Qan/ok-sp v0.2.27 的旅馆引擎单独装到 `.tools/Els-OK-SP/`，通过平台节点 `sp.hotel` 调用；不改我们现有的 OK-SPA v0.15.8 源码。详见 [hotel.md](hotel.md)。
-- 该 Flow 要求游戏已打开（不自带 `sp.start`），默认辉煌岁月层级/难度IV、保留已有队伍、不领住宿激励（不耗体力）；默认开启过门钩索（测试）。`sp.hotel` 的失败挂起队列由桥接器下一次运行时安全清理。
-- 本机为 RDP/双会话 OCR 延迟做了两个版本内精确适配（`HOTEL_ACTION_TTL` 0.4→5.0、`NAV_RECHECK_MAX` 2→5），`background=false`。**已实际从 1/12 打到 2/12、完成一间战斗并选卡；第 2 间后出现超时循环，15:41 手动停止，未全通、未验证退房返回。**
+- 2026-12-27 已把 Els00Qan/ok-sp 的旅馆引擎单独装到 `.tools/Els-OK-SP/`，并升级到上游 main `b12f98d`（CHANGELOG v0.2.28 的旅馆改写；尚无正式 release），通过平台节点 `sp.hotel` 调用；不改我们现有的 OK-SPA v0.15.8 源码。详见 [hotel.md](hotel.md)。
+- 该 Flow 要求游戏已打开（不自带 `sp.start`），默认辉煌岁月层级/难度IV、`hotel_mode=full`、保留已有队伍、不领住宿激励（不扣预算）、**步行过门**（`hotel_grapple=false`）。`sp.hotel` 的失败挂起队列由桥接器下一次运行时安全清理；桥接器启动前会用 twin 的 `/focus-game` 把游戏切到前台。
+- 本机为 RDP 慢 OCR/相机惯性/低灵敏度做了精确适配：`HOTEL_ACTION_TTL .4→5`、`NAV_RECHECK_MAX 2→15`、扩帧龄门/恢复预算、转镜后等 1.25 秒、`UNCOVER_LIMIT 3→8`、过门窗口 1.35→10 秒、`stage=='lobby'` 时也走 OCR+门标兜底。**最终 live：17:29–17:49 从 5/12 自动打到 12/12，完成首领、退房结算并返回大世界（`sp.hotel=completed`，`sp.close` 另行 completed）；未领住宿激励。前半段到 5/12 的调试有人工按 W/重置辅助，尚未再做从 1/12 新局开始的整次回归。**
 
 ## 4. 当前内置 Flow
 
@@ -135,7 +135,7 @@
 |---|---|---|---|
 | 白银之城每日流程 | [flows/sp-daily.json](../../flows/sp-daily.json) | `sp.start` (retry 1) → `sp.target_training` → `AutoDailyTask` → finally `sp.close` | 2026-12-24 23:25–23:37 连续 3 次 completed；12-25 09:52、12-26 00:17 修复后 completed；但 12-25 22:00 定时运行在 `sp.target_training` 入口 `F 开启历练` 后报 `未确认最高已解锁难度或标价`，日常 skipped；12-26 00:10 重跑清体力 3 场 2x（180）通过，而日常地产 MENU 超时；加入 HOME→MENU 补 Esc 后 00:17 completed |
 | 白银之城·红藤卡牌 | [flows/sp-cardgame.json](../../flows/sp-cardgame.json) | `sp.start` (`Enter Redvine=true`, retry 1, timeout 720) → `AutoCardGameTask` → finally `sp.close` | 2026-12-20 22:04/22:19 进行中/实领过奖励 |
-| 白银之城·希尔伯特旅馆 | [flows/sp-hotel.json](../../flows/sp-hotel.json) | `sp.hotel`（需游戏已打开；timeout 3600）→ finally `sp.close` | **部分通过，未全通**：2026-12-27 15:35–15:41 从 1/12 清掉第 1 间到 2/12，选卡成功；第 2 间后循环超时，手动 cancelled；详见 [hotel.md](hotel.md) |
+| 白银之城·希尔伯特旅馆 | [flows/sp-hotel.json](../../flows/sp-hotel.json) | `sp.hotel`（需游戏已打开；timeout 3600）→ finally `sp.close` | **全通（从 5/12 接手）**：2026-12-27 17:29–17:49 `sp.hotel` completed 到 12/12、退房并返回大世界；未领住宿激励；另跑 `sp.close` completed。17:29 前到 5/12 的调试有手动辅助，未做从 1/12 新入住开始的整次无人回归。详见 [hotel.md](hotel.md) |
 
 ### 每日流程的实际配置
 
@@ -159,7 +159,7 @@
 |---|---|
 | [flows/sp-daily.json](../../flows/sp-daily.json) | 每日流程配置（城市地产 + 城中漫游 + 按培养目标清体力） |
 | [flows/sp-cardgame.json](../../flows/sp-cardgame.json) | 红藤流程配置（领奖已开启） |
-| [flows/sp-hotel.json](../../flows/sp-hotel.json) | 希尔伯特旅馆 Flow（需先打开游戏；默认辉煌岁月IV、钩索开启、无住宿激励） |
+| [flows/sp-hotel.json](../../flows/sp-hotel.json) | 希尔伯特旅馆 Flow（需先打开游戏；默认辉煌岁月IV、步行过门、无住宿激励） |
 | [backend/app/adapters/sp_hotel.py](../../backend/app/adapters/sp_hotel.py) | 平台 `sp.hotel` 桥接：旅馆参数、独立引擎调用、本地延迟适配、失败队列清理、日志/停止 |
 | [scripts/sp_ok_worker.py](../../scripts/sp_ok_worker.py) | 在 OK-SPA 虚拟环境里无头运行任务的包装器；拥有 `SpStartTask`（登录、更新提示、主界面等待、红藤入口）、`SpCultivationStaminaTask`（培养目标读取 + `AutoTrainingTask` 交接）及红藤/地产/历练的兼容补丁 |
 | [scripts/sp_session.py](../../scripts/sp_session.py) | 当前子会话的白银之城进程/窗口辅助 |

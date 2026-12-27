@@ -13,10 +13,12 @@ import json
 import os
 import subprocess
 import time
+import urllib.request
 from pathlib import Path
 from typing import Any
 
 from app.core.paths import (
+    AGENT_PORT,
     ELS_OK_SP_APP_JSON,
     ELS_OK_SP_PYTHON,
     ELS_OK_SP_WORKING_DIR,
@@ -30,21 +32,72 @@ HOTEL_SETTINGS_FILE = "settings-standard.json"
 _ELS_QUEUE_FILE = ELS_OK_SP_WORKING_DIR / "runtime" / "automation" / "queue.json"
 _ELS_WORKER_FILE = ELS_OK_SP_WORKING_DIR / "src" / "worker.py"
 _ELS_ROUTE_FILE = ELS_OK_SP_WORKING_DIR / "src" / "hotel_route.py"
+_ELS_HOTEL_FILE = ELS_OK_SP_WORKING_DIR / "src" / "hotel.py"
 _HOTEL_TTL_ORIGINAL = "HOTEL_ACTION_TTL=.4"
+_HOTEL_TTL_PREVIOUS = "HOTEL_ACTION_TTL=15.0  # MGA-HOTEL-ADAPTATION: host OCR latency"
 _HOTEL_TTL_ADAPTED = "HOTEL_ACTION_TTL=5.0  # MGA-HOTEL-ADAPTATION: host OCR latency"
 _NAV_RECHECK_ORIGINAL = "NAV_RECHECK_MAX=2.0"
-_NAV_RECHECK_ADAPTED = "NAV_RECHECK_MAX=5.0  # MGA-HOTEL-ADAPTATION: host OCR latency"
+_NAV_RECHECK_PREVIOUS = "NAV_RECHECK_MAX=5.0  # MGA-HOTEL-ADAPTATION: host OCR latency"
+_NAV_RECHECK_ADAPTED = "NAV_RECHECK_MAX=15.0  # MGA-HOTEL-ADAPTATION: host OCR latency"
+_RECOVERY_BUDGETS_ORIGINAL = (
+    "SEARCH_TIMEOUT=10.\nCROSSING_TIMEOUT=20.\nCROSSING_LIMIT=30.\n"
+    "FINAL_STEP_GRACE=4.\nPROGRESS_WINDOW=5."
+)
+_RECOVERY_BUDGETS_ADAPTED = (
+    "SEARCH_TIMEOUT=120.\nCROSSING_TIMEOUT=420.\nCROSSING_LIMIT=600.\n"
+    "FINAL_STEP_GRACE=60.\nPROGRESS_WINDOW=60."
+    "  # MGA-HOTEL-ADAPTATION: host OCR latency"
+)
+_RECOVERY_BUDGETS_PREVIOUS = (
+    "SEARCH_TIMEOUT=90.\nCROSSING_TIMEOUT=120.\nCROSSING_LIMIT=150.\n"
+    "FINAL_STEP_GRACE=60.\nPROGRESS_WINDOW=60."
+    "  # MGA-HOTEL-ADAPTATION: host OCR latency"
+)
+_TURN_SETTLE_ORIGINAL = "self.until=now+(.06 if name=='search' else .10)"
+_TURN_SETTLE_ADAPTED = "self.until=now+1.25  # MGA-HOTEL-ADAPTATION: slow camera settle"
+_UNCOVER_LIMIT_ORIGINAL = "UNCOVER_LIMIT=3"
+_UNCOVER_LIMIT_ADAPTED = "UNCOVER_LIMIT=8  # MGA-HOTEL-ADAPTATION: low-sensitivity camera"
+_CROSS_WINDOW_ORIGINAL = "if point[1]<168:self.cross_until=now+1.35"
+_CROSS_WINDOW_ADAPTED = "if point[1]<168:self.cross_until=now+10.0  # MGA-HOTEL-ADAPTATION: slow camera settle"
+_LOBBY_DOOR_OCR_ORIGINAL = (
+    "    if v is None or stage not in ('','lobby','approach'):return stage\n"
+    "    if not stage:\n"
+)
+_LOBBY_DOOR_OCR_ADAPTED = (
+    "    if v is None or stage not in ('','lobby','approach'):return stage\n"
+    "    if not stage or stage=='lobby':  # MGA-HOTEL-ADAPTATION: verify door OCR despite template score\n"
+)
+_HOTEL_FRAME_GATE_ORIGINAL = (
+    "if not stable or (not nav and CLOCK()-stamp>(NAV_RECHECK_MAX if sprint_action else .85)):"
+)
+_HOTEL_FRAME_GATE_ADAPTED = (
+    "if not stable or (not nav and CLOCK()-stamp>(HOTEL_ACTION_TTL if hotel_on and not bg and not sprint_action "
+    "else (NAV_RECHECK_MAX if sprint_action else .85))):"
+    "  # MGA-HOTEL-ADAPTATION: foreground frame gate"
+)
+_HOTEL_CARD_GATE_ORIGINAL = "if CLOCK()-stamp>=.85 or not refresh_card():"
+_HOTEL_CARD_GATE_ADAPTED = (
+    "if CLOCK()-stamp>=(HOTEL_ACTION_TTL if hotel_on and not bg else .85) or not refresh_card():"
+    "  # MGA-HOTEL-ADAPTATION: foreground card gate"
+)
+_HOTEL_RECOVERY_LIMIT_ORIGINAL = (
+    "limit=(battle_limit if battle else NAV_RECHECK_MAX if sprint_action else\n"
+    "                               .8 if recovering else HOTEL_ACTION_TTL)"
+)
+_HOTEL_RECOVERY_LIMIT_ADAPTED = (
+    "limit=battle_limit if battle else HOTEL_ACTION_TTL  # MGA-HOTEL-ADAPTATION: foreground recovery gate"
+)
 
 # These are the standalone package's own setting names.  Only the fields
 # needed for the headless hotel task are exposed as platform controls.
 HOTEL_DEFAULTS: dict[str, Any] = {
-    # The twin-session game is expected to stay in the foreground.  The
-    # standalone default background=True makes its safety recheck expect the
-    # game *not* to be foreground; keep this false here.
-    "background": False,
+    # Upstream default. The worker computes `bg` dynamically from whether
+    # the game window is foreground, so this also supports a focused game.
+    "background": True,
     "hotel_level": "辉煌岁月层级",
     "hotel_difficulty": 0,
     "hotel_team": 0,
+    "hotel_mode": "full",
     "auto_combat": True,
     "hotel_start": True,
     "hotel_route": True,
@@ -61,6 +114,7 @@ HOTEL_LABELS = {
     "hotel_level": "旅馆层级",
     "hotel_difficulty": "旅馆难度",
     "hotel_team": "空队角色选择",
+    "hotel_mode": "旅馆运行模式",
     "auto_combat": "自动战斗",
     "hotel_start": "自动跑向沙漏并开战",
     "hotel_route": "自动选卡和过门（测试）",
@@ -73,10 +127,11 @@ HOTEL_LABELS = {
 }
 
 HOTEL_DESCRIPTIONS = {
-    "background": "默认关闭：本平台分身运行期间让游戏保持前台；关闭后台模式，过门复核才会按前台输入工作。开启后台模式时必须让游戏退到后台且不要最小化。",
+    "background": "默认开启（上游默认）。游戏在前台时走前台输入，切到后台时允许窗口采集和输入；关闭后切出游戏会暂停。",
     "hotel_level": "可选择已解锁的层级；默认辉煌岁月层级。未解锁或无法确认时不会入住。",
     "hotel_difficulty": "0 为沿用游戏当前难度；也可固定 I–V。",
     "hotel_team": "只在队伍四个位置全空时生效；已有队伍保留当前编队。指定队伍不可用时停止。",
+    "hotel_mode": "固定为 full（完整通关）：保留原有续订、过门和退房流程，不启用周常/速刷提前结算。",
     "auto_combat": "无人值守必需。旅馆固定使用游戏简化模式战斗。",
     "hotel_start": "无人值守必需。靠近沙漏并确认 F 开启战斗。",
     "hotel_route": "无人值守必需。按阵容/增益选卡并自动过门，跳过随机事件和无限战斗。",
@@ -103,6 +158,11 @@ HOTEL_CONFIG_TYPES: dict[str, Any] = {
         "type": "drop_down",
         "options": list(range(len(_TEAMS))),
         "option_labels": {str(v): label for v, label in enumerate(_TEAMS)},
+    },
+    "hotel_mode": {
+        "type": "drop_down",
+        "options": ["full"],
+        "option_labels": {"full": "完整通关（保留续订与原进度）"},
     },
     "hotel_budget": {"min": 0, "max": 240},
     "hotel_click_ms": {"min": 40, "max": 400},
@@ -183,6 +243,29 @@ def _tail(path: Path, limit: int = 1800) -> str:
     return text[-limit:]
 
 
+def _focus_twin_game() -> tuple[bool, str]:
+    """Bring the current-session game to the foreground for the hotel engine.
+
+    The prior step (for example our sp.start) can finish with the RDP desktop
+    focused.  The upstream foreground rechecks then refuse every action and
+    ``background=true`` expects the game to be unfocused, so neither mode
+    works until the game window is activated.  The twin agent's existing
+    focus-game operation is the reliable same-session way to do that.
+    """
+    url = f"http://127.0.0.1:{AGENT_PORT}/focus-game"
+    req = urllib.request.Request(url, method="POST", data=b"")
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            answer = json.loads(resp.read().decode("utf-8", errors="replace"))
+    except Exception as exc:
+        return False, f"无法请求把命中会话的游戏切到前台：{type(exc).__name__}: {exc}"
+    if not isinstance(answer, dict) or not answer.get("ok"):
+        return False, "无法把游戏窗口切到前台：" + str(
+            answer.get("detail") if isinstance(answer, dict) else answer
+        )
+    return True, str(answer.get("detail") or "已切到游戏前台")
+
+
 def _clear_abandoned_hotel_queue(log_path: Path | None = None) -> tuple[bool, str]:
     """Clear only a previously failed single-hotel queue from the bridge.
 
@@ -248,6 +331,8 @@ def adapt_foreground_latency(text: str) -> tuple[str, bool]:
     """
     if _HOTEL_TTL_ADAPTED in text:
         return text, False
+    if _HOTEL_TTL_PREVIOUS in text:
+        return text.replace(_HOTEL_TTL_PREVIOUS, _HOTEL_TTL_ADAPTED), True
     if text.count(_HOTEL_TTL_ORIGINAL) != 1:
         raise HotelBridgeError("Els00Qan worker.py 的 HOTEL_ACTION_TTL 版本不匹配，未自动补丁")
     return text.replace(_HOTEL_TTL_ORIGINAL, _HOTEL_TTL_ADAPTED), True
@@ -262,9 +347,129 @@ def adapt_route_latency(text: str) -> tuple[str, bool]:
     """
     if _NAV_RECHECK_ADAPTED in text:
         return text, False
+    if _NAV_RECHECK_PREVIOUS in text:
+        return text.replace(_NAV_RECHECK_PREVIOUS, _NAV_RECHECK_ADAPTED), True
     if text.count(_NAV_RECHECK_ORIGINAL) != 1:
         raise HotelBridgeError("Els00Qan hotel_route.py 的 NAV_RECHECK_MAX 版本不匹配，未自动补丁")
     return text.replace(_NAV_RECHECK_ORIGINAL, _NAV_RECHECK_ADAPTED), True
+
+
+def adapt_foreground_frame_gates(text: str) -> tuple[str, bool]:
+    """Use the same 5 s host budget at the remaining two foreground gates.
+
+    The first post-battle attempt exposed another independent gate:
+    worker.py discarded every non-navigation action older than 0.85 s
+    (and PAUSE_LABEL recovery actions older than 0.8 s) before the hotel
+    freshness check at HOTEL_ACTION_TTL.  On this slow host that made the
+    recovery's PAUSE_LABEL action loop forever without ever sending Esc.
+    Apply the measured foreground budget to the hotel branch only; other
+    tasks keep the upstream limits.  Exact-string and idempotent.
+    """
+    changed = False
+    for original, adapted in (
+        (_HOTEL_FRAME_GATE_ORIGINAL, _HOTEL_FRAME_GATE_ADAPTED),
+        (_HOTEL_CARD_GATE_ORIGINAL, _HOTEL_CARD_GATE_ADAPTED),
+        (_HOTEL_RECOVERY_LIMIT_ORIGINAL, _HOTEL_RECOVERY_LIMIT_ADAPTED),
+    ):
+        if adapted in text:
+            continue
+        if text.count(original) != 1:
+            raise HotelBridgeError("Els00Qan worker.py 的前台帧龄门版本不匹配，未自动补丁")
+        text = text.replace(original, adapted, 1)
+        changed = True
+    return text, changed
+
+
+def adapt_recovery_budgets(text: str) -> tuple[str, bool]:
+    """Give the OCR-paced door recovery enough time for several observations.
+
+    Detail log from run 20261227-162425-98818fe8: after the first room-2
+    reload, one observation was 7141 ms old; the stock 10 s search timeout
+    fired after a single attempted action.  With 5–8 s/capture, the stock
+    20 s crossing budget also elapsed after only a few frames.  Scale the
+    time-based recovery budget (not the step/loop counts) to generous values:
+    with TTL5 and the 1.25 s turn settle, the engine actually converged on
+    the normal door and walked in room 2 but was cut off at 120 s while
+    still making correct, small turn alignments.  The next budget is
+    120 s search / 420 s crossing / 600 s extended limit.
+    """
+    if _RECOVERY_BUDGETS_ADAPTED in text:
+        return text, False
+    if _RECOVERY_BUDGETS_PREVIOUS in text:
+        return text.replace(_RECOVERY_BUDGETS_PREVIOUS, _RECOVERY_BUDGETS_ADAPTED), True
+    if text.count(_RECOVERY_BUDGETS_ORIGINAL) != 1:
+        raise HotelBridgeError("Els00Qan hotel_resume.py 的恢复超时常量版本不匹配，未自动补丁")
+    return text.replace(_RECOVERY_BUDGETS_ORIGINAL, _RECOVERY_BUDGETS_ADAPTED), True
+
+
+def adapt_turn_settle(text: str) -> tuple[str, bool]:
+    """Let camera inertia finish before reading the next door position.
+
+    Detail log 20261227-164228-0cd2c9cc: after a 730-unit turn, the door
+    marker kept changing for 1.5–2 s on this host; a frame taken immediately
+    after the turn reported the old point or lost the marker, preventing the
+    new v0.2.28 optical gain from getting repeated consistent samples.  Wait
+    1.25 s after a turn (v0.2.28 originally 0.06/0.10 s).
+    """
+    if _TURN_SETTLE_ADAPTED in text:
+        return text, False
+    if text.count(_TURN_SETTLE_ORIGINAL) != 1:
+        raise HotelBridgeError("Els00Qan hotel_route.py 的转镜等待版本不匹配，未自动补丁")
+    return text.replace(_TURN_SETTLE_ORIGINAL, _TURN_SETTLE_ADAPTED), True
+
+
+def adapt_uncover_limit(text: str) -> tuple[str, bool]:
+    """Allow enough side-steps to uncover the door on a low-sensitivity camera.
+
+    With the 1.25 s settle wait, the run 20261227-164841-f58e530a performed
+    exactly three left side-steps (16:49:17, :35, :52) and then stopped with
+    “侧移后战斗门仍被遮挡”.  The first screenshots after those steps show the
+    normal battle door clearly again, so the low-sensitivity camera needs
+    more than the stock three uncover probes before alignment can continue.
+    """
+    if _UNCOVER_LIMIT_ADAPTED in text:
+        return text, False
+    if text.count(_UNCOVER_LIMIT_ORIGINAL) != 1:
+        raise HotelBridgeError("Els00Qan hotel_route.py 的 UNCOVER_LIMIT 版本不匹配，未自动补丁")
+    return text.replace(_UNCOVER_LIMIT_ORIGINAL, _UNCOVER_LIMIT_ADAPTED), True
+
+
+def adapt_cross_window(text: str) -> tuple[str, bool]:
+    """Keep the after-walk final-door opportunity open across our settle wait.
+
+    In run 20261227-165903-00bcb968, after the final walk at 17:03:46 the
+    door marker was 456,75; the engine spent a 1.25 s settle wait plus OCR
+    time on a last tiny turn_left, then lost the crest at 17:03:54.  The
+    stock cross_until expired at walk+1.35 s, so it sat in “等待房间状态”
+    while standing inside the open door.  One extra W (sent manually to
+    diagnose) started the room-2 battle immediately.  Widen only this
+    post-walk final-step permission to 10 s; the name is still 'cross' and
+    is cleared as soon as the one unmarked step is delivered.
+    """
+    if _CROSS_WINDOW_ADAPTED in text:
+        return text, False
+    if text.count(_CROSS_WINDOW_ORIGINAL) != 1:
+        raise HotelBridgeError("Els00Qan hotel_route.py 的 cross_until 版本不匹配，未自动补丁")
+    return text.replace(_CROSS_WINDOW_ORIGINAL, _CROSS_WINDOW_ADAPTED), True
+
+
+def adapt_lobby_door_ocr(text: str) -> tuple[str, bool]:
+    """Do not lose the door objective when a bright close-up drops its template.
+
+    After the walk at 17:24 in run 20261227-170859-aef0e1e4, the progress-5
+    view still showed “选择一扇门进入下一间” plus the 战斗 crest at the
+    open door, but room(g) returned 'lobby' and room_objective never tried
+    its OCR/door fallback.  The worker then logged “等待房间交互 · 等待
+    手动操作” indefinitely; a manual forward step reached the combat prompt.
+    Run the same OCR/door fallback also for stage=='lobby'.  The following
+    code still requires exact progress/tier text and door_objective, and a
+    genuine lobby's start prompt remains handled exactly as before.
+    """
+    if _LOBBY_DOOR_OCR_ADAPTED in text:
+        return text, False
+    if text.count(_LOBBY_DOOR_OCR_ORIGINAL) != 1:
+        raise HotelBridgeError("Els00Qan hotel.py 的 room_objective 版本不匹配，未自动补丁")
+    return text.replace(_LOBBY_DOOR_OCR_ORIGINAL, _LOBBY_DOOR_OCR_ADAPTED), True
 
 
 def _ensure_foreground_latency_adaptation() -> str:
@@ -272,13 +477,35 @@ def _ensure_foreground_latency_adaptation() -> str:
         raise HotelBridgeError("找不到 Els00Qan worker.py")
     text = _ELS_WORKER_FILE.read_text(encoding="utf-8")
     patched, changed = adapt_foreground_latency(text)
+    patched, gates_changed = adapt_foreground_frame_gates(patched)
+    changed = changed or gates_changed
     if changed:
         _ELS_WORKER_FILE.write_text(patched, encoding="utf-8")
     route = _ELS_ROUTE_FILE.read_text(encoding="utf-8") if _ELS_ROUTE_FILE.is_file() else ""
     route_patched, route_changed = adapt_route_latency(route) if route else (route, False)
+    if route_patched:
+        route_patched, settle_changed = adapt_turn_settle(route_patched)
+        route_patched, uncover_changed = adapt_uncover_limit(route_patched)
+        route_patched, cross_changed = adapt_cross_window(route_patched)
+        route_changed = route_changed or settle_changed
+        route_changed = route_changed or uncover_changed
+        route_changed = route_changed or cross_changed
     if route_changed:
         _ELS_ROUTE_FILE.write_text(route_patched, encoding="utf-8")
-    return "已应用前台 OCR 延迟适配" if changed or route_changed else "前台 OCR 延迟适配已在位"
+    hotel = _ELS_HOTEL_FILE.read_text(encoding="utf-8") if _ELS_HOTEL_FILE.is_file() else ""
+    hotel_patched, hotel_changed = adapt_lobby_door_ocr(hotel) if hotel else (hotel, False)
+    if hotel_changed:
+        _ELS_HOTEL_FILE.write_text(hotel_patched, encoding="utf-8")
+    resume_file = ELS_OK_SP_WORKING_DIR / "src" / "hotel_resume.py"
+    resume = resume_file.read_text(encoding="utf-8") if resume_file.is_file() else ""
+    resume_patched, resume_changed = adapt_recovery_budgets(resume) if resume else (resume, False)
+    if resume_changed:
+        resume_file.write_text(resume_patched, encoding="utf-8")
+    return (
+        "已应用前台 OCR 延迟适配"
+        if changed or route_changed or resume_changed or hotel_changed
+        else "前台 OCR 延迟适配已在位"
+    )
 
 
 def run_hotel(
@@ -303,6 +530,9 @@ def run_hotel(
     clear_ok, clear_detail = _clear_abandoned_hotel_queue(log_path)
     if not clear_ok:
         return "failed", clear_detail
+    focused, focus_detail = _focus_twin_game()
+    if not focused:
+        return "failed", focus_detail
     try:
         existing = json.loads(settings_path.read_text(encoding="utf-8"))
         if not isinstance(existing, dict):
@@ -339,14 +569,17 @@ def run_hotel(
         PYTHONUNBUFFERED="1",
         PYTHONNOUSERSITE="1",
         OK_DISABLE_PYAPPIFY="1",
+        MGA_HOTEL_DETAIL="1",  # portable app.py starts its rotating runtime/detail.log
     )
     try:
         with log_path.open("ab") as log:
             log.write(
                 ("\n=== sp.hotel / Els00Qan ok-sp " + version + " ===\n"
                  f"hotel_level={hotel_cfg['hotel_level']} difficulty={hotel_cfg['hotel_difficulty']} "
+                 f"mode={hotel_cfg['hotel_mode']} "
                  f"claim={hotel_cfg['hotel_claim']} budget={budget} background={hotel_cfg['background']}"
                  + f" adaptation={adaptation}"
+                 + f" focus={focus_detail}"
                  + (f" ({clear_detail})" if clear_detail else "") + "\n").encode("utf-8")
             )
             log.flush()

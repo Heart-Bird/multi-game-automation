@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-27T15:42:00+08:00",
+  "updated_at": "2026-12-27T17:52:00+08:00",
   "game": {
     "id": "silver-palace",
     "name_zh": "白银之城",
@@ -318,18 +318,19 @@
       "automation": {
         "platform_task": "sp.hotel",
         "flow": "sp-hotel",
-        "engine": "Els00Qan/ok-sp v0.2.27 standalone (.tools/Els-OK-SP); separate Python/runtime, not OK-SPA v0.15.8",
-        "live_verified": false,
-        "live_status": "partial",
-        "live_note": "2026-12-27 15:35-15:41: from 1/12 resumed, used grapple, cleared room 1, picked cards, reached 2/12, then timed-out loop in room 2; manually cancelled. Not a full clear."
+        "engine": "Els00Qan/ok-sp upstream main b12f98d (v0.2.28 changelog, no release yet) standalone in .tools/Els-OK-SP; separate Python/runtime, not OK-SPA v0.15.8",
+        "live_verified": true,
+        "live_status": "full_clear_from_5_of_12",
+        "live_note": "2026-12-27 17:29:12-17:49:30 run 20261227-172912-fe04ae71: starting at 5/12, cleared the rest unattended to 12/12, boss, 退房, returned to 大世界; sp.hotel completed, no 住宿激励 claim. Separately sp.close completed (run 20261227-174946-c82a51c0). Early progress to 5/12 required manual nudges during debugging; a fresh clean 1/12→12/12 unattended regression has not yet been run."
       },
       "details": [
         "2026-12-27 已接入平台：新节点 sp.hotel + 新 Flow sp-hotel；Flow 不自带 sp.start，须游戏已打开",
         "入口实测：Esc → 待办事项 → 希尔伯特旅馆 → 旅馆卡片会传送到世界入口，按 F 进大厅；大厅有辉煌岁月/窃语与秘辛/摩登时代三层",
         "实测界面：辉煌岁月层级/难度IV已解锁（V锁），当时已有进度1/12并显示续订客房；层内可见F钩索/战斗及x/6限时击败目标",
-        "Flow 默认辉煌岁月层级/难度IV、保留已有队伍、自动战斗/开战/选卡过门/返回大世界、hotel_grapple=true、background=false、hotel_claim=false→CLI budget0（不领住宿激励）",
-        "本机OCR延迟适配：hotel_route.py NAV_RECHECK_MAX 2.0→5.0；worker.py HOTEL_ACTION_TTL .4→5.0；sp_hotel.py 按原常量文本幂等应用，不匹配则拒绝",
-        "live 只到 2/12；第2间后出现大量过门超时/暂停菜单重复、5.3-8.1s识别，未全通、未验证退房回大世界。详见 docs/silver-palace/hotel.md"
+        "Flow 默认辉煌岁月层级/难度IV、hotel_mode=full（完整通关）、保留已有队伍、自动战斗/开战/选卡过门/返回大世界、hotel_grapple=false（步行过门）、background=true、hotel_claim=false→CLI budget0（不领住宿激励）",
+        "引擎已升到上游 main b12f98d（CHANGELOG v0.2.28；正式 release 仍是 v0.2.27）。备份旧工作目录在 .tools/Els-OK-SP/backup-v0.2.27-working-20261227-1632",
+        "本机适配（sp_hotel.py 精确幂等）：HOTEL_ACTION_TTL .4→5、NAV_RECHECK_MAX 2→15、前台帧龄门/恢复预算扩容（SEARCH 120/CROSSING 420/LIMIT 600/FINAL_STEP_GRACE 60/PROGRESS_WINDOW 60）、转镜后等1.25s、UNCOVER_LIMIT 3→8、cross_until 1.35→10s、room_objective 在 stage=lobby 时也走 OCR+门标兜底；启动前 twin /focus-game",
+        "2026-12-27 17:29:12–17:49:30 run 20261227-172912-fe04ae71 从5/12自动完成整个剩余流程：清完其他房间、24敌战、首领 雷可司·督察，12/12；『已通关，准备退房→退房离店→退出结算→返回旅馆大厅→返回大世界』；sp.hotel completed，未领取住宿激励；随后单跑 sp.close completed。成功局从5/12开始，到5/12之前的调试曾人工按W/重置，尚未从1/12新局再无人复测"
       ],
       "evidence": "live"
     }
@@ -405,9 +406,9 @@
       "file": "flows/sp-hotel.json",
       "steps": [
         {"task": "sp.hotel", "on_error": "stop", "timeout_sec": 3600, "config_overrides": {
-          "background": false, "hotel_level": "辉煌岁月层级", "hotel_difficulty": 4, "hotel_team": 0,
+          "background": true, "hotel_level": "辉煌岁月层级", "hotel_difficulty": 4, "hotel_team": 0, "hotel_mode": "full",
           "auto_combat": true, "hotel_start": true, "hotel_route": true, "hotel_return": true,
-          "hotel_grapple": true, "hotel_claim": false, "hotel_budget": 60, "hotel_double": false,
+          "hotel_grapple": false, "hotel_claim": false, "hotel_budget": 60, "hotel_double": false,
           "hotel_click_ms": 100
         }}
       ],
@@ -415,9 +416,9 @@
       "requires_game_open": true,
       "last_verified": {
         "date": "2026-12-27",
-        "run_id": "20261227-153533-22f82efe",
-        "status": "cancelled_partial",
-        "result": "从大世界进入/续订，F钩索过第一扇门，完成第1间（击败目标后2选发烟硫Lv2、3选同频回响并确认），进度1/12→2/12；第2间后循环超时，15:41写run.stop，sp.hotel cancelled、sp.close completed。未全通"
+        "run_id": "20261227-172912-fe04ae71",
+        "status": "completed",
+        "result": "17:29:12–17:49:30 从5/12接手，全程自动步行过门、清房间、选卡/礼宾卡/重塑、首领战到12/12并退房返回大世界；sp.hotel completed，未领住宿激励；随后独立 sp.close run 20261227-174946-c82a51c0 completed。不是从1/12新局开始的整次回归"
       }
     }
   ],
@@ -626,6 +627,9 @@
     {"run_id": "20261227-151723-5745b175", "outcome": "清掉独立队列挂起并改 background=false 后仍 failed：过门复核仍报新画面未通过，恢复两次后停止；sp.close completed"},
     {"run_id": "20261227-152317-908b617c", "outcome": "hotel_grapple=true 后曾核对钩索提示，但首轮识别2265ms超过NAV_RECHECK_MAX 2s被丢弃，未能用钩索；之后walk仍复核失败，恢复两次后 failed；sp.close completed"},
     {"run_id": "20261227-152937-1d254272", "outcome": "把HOTEL_ACTION_TTL调到5s但未调NAV_RECHECK_MAX、钩索关闭：门识别后开始发送前进，到达第一扇门附近但无钩索无法过门，恢复两次后 failed；sp.close completed"},
-    {"run_id": "20261227-153533-22f82efe", "outcome": "TTL=5s + NAV_RECHECK_MAX=5s + hotel_grapple=true 的部分成功：续订→F钩索过第一扇门→完成第1间战斗→按2选发烟硫Lv2、按3选同频回响并F确认→进度1/12到2/12；第2间后反复过门超时/打开暂停菜单（出现5.3-8.1s识别）无进展，15:41写run.stop，sp.hotel cancelled、sp.close completed、run cancelled。未全通，未领住宿激励"}
+    {"run_id": "20261227-153533-22f82efe", "outcome": "TTL=5s + NAV_RECHECK_MAX=5s + hotel_grapple=true 的部分成功：续订→F钩索过第一扇门→完成第1间战斗→按2选发烟硫Lv2、按3选同频回响并F确认→进度1/12到2/12；第2间后反复过门超时/打开暂停菜单（出现5.3-8.1s识别）无进展，15:41写run.stop，sp.hotel cancelled、sp.close completed、run cancelled。未全通，未领住宿激励"},
+    {"run_id": "20261227-160807-3529babd .. 20261227-165903-00bcb968 (debug iterations)", "outcome": "升级v0.2.28 main前后逐项定位修复：sp.start后焦点、独立队列、TTL/帧龄门/恢复预算、1.25s转镜等待、UNCOVER_LIMIT、过门窗口、lobby门标OCR；多次 failed/cancelled，曾用人工W推进 combat；详见 docs/silver-palace/hotel.md。最终停在5/12并通过『保留进度→续订』回到该层"},
+    {"run_id": "20261227-172912-fe04ae71", "outcome": "★ live 全通（从 progress 5/12 接手）：17:29:12–17:49:30 单节点 sp.hotel 自动完成余下所有房间（含24敌战、首领雷可司·督察），12/12后按『退房离店→退出结算→返回旅馆大厅→返回大世界』回到大世界；sp.hotel completed，日志含已通关/已退房并返回大世界；hotel_claim=false budget=0，未领住宿激励。此前到5/12的调试有手动W/重置辅助，尚未从1/12新局做整次无人复测"},
+    {"run_id": "20261227-174946-c82a51c0", "outcome": "全通之后单独跑平台 sp.close：completed，已核对当前分身的白银之城进程退出"}
   ]
 }
