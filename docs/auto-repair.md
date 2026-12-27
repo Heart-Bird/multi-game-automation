@@ -101,4 +101,12 @@
 - `backend/tests/test_auto_repair.py` 的 9 个离线测试通过：scheduled/manual 过滤、单个 DSH 会话、
   one-retry-only、不递归、非 fixed/缺决策不重跑、daily limit、路径范围、DSH JSON 解析和 decision schema，
   另用临时 git 仓库验证了在允许范围内改动可通过、改 `flows/sp-daily.json` 会被外层拒绝。
-- **尚未实际制造一次真实的定时失败让整个链路自动修复并重跑成功**；上述是组件/真实 DSH 启动与工具调用验证。
+- 2026-12-27 合成端到端（真实 DSH 会话）：在临时 git 仓库放一个故意写错的 `scripts/demo_worker.py`，
+  通过 `AutoRepairService.on_run_finished` 注入一条 `schedule:` 的 `sp-daily` 失败 run；真实
+  `sp-repair` 会话定位到 `a - b` 应改为 `a + b`，跑了 unittest / py_compile、写了 `fixed` decision；
+  外层路径范围、白名单、`git diff --check`、py_compile 均通过，并自动调用唯一一次
+  重跑回调 `auto-repair:selftest-scheduled-1`。这次自测还发现 Windows CRLF 会被
+  `git diff --check` 误判，已给外层加 `core.whitespace=cr-at-eol` 并保留回归用例。
+- **还没有在真实游戏的一次实际定时失败上走完“自动修 + 自动重跑并成功”**；上面覆盖了真实
+  DSH 启动、实际仓库工具调用、真实 DSH 修复闭环、外层 gate 和重跑调用，但正式首演仍是下一次
+  实际定时失败。

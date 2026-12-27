@@ -502,7 +502,11 @@ class AutoRepairService:
     def _validate_workspace(self, head_before: str) -> tuple[bool, str, list[str]]:
         try:
             check = subprocess.run(
-                ["git", "diff", "--check", head_before],
+                # Windows working trees may legitimately use CRLF.  Treat a
+                # trailing CR as line-ending state, not trailing whitespace;
+                # otherwise a correct one-line edit is rejected despite its
+                # own repo tests passing.
+                ["git", "-c", "core.whitespace=cr-at-eol", "diff", "--check", head_before],
                 cwd=self.project_root, capture_output=True, timeout=30,
             )
             if check.returncode != 0:

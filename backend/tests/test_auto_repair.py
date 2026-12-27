@@ -219,6 +219,9 @@ class AutoRepairWorkspaceValidationTests(unittest.TestCase):
             repo = tmp_path / "repo"
             repo.mkdir()
             self._git(repo, "init", "-q")
+            # Reproduce the Windows CRLF working tree that caught the first
+            # end-to-end self-test: ``git diff --check`` must not reject it.
+            self._git(repo, "config", "core.autocrlf", "false")
             (repo / "scripts").mkdir()
             (repo / "flows").mkdir()
             (repo / ".gitignore").write_text("__pycache__/\n*.pyc\n", encoding="utf-8")
