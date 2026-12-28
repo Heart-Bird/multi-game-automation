@@ -387,7 +387,7 @@ def _install_estate_policy():
 
     from src.tasks.AutoEstateTask import AutoEstateTask
 
-    from src.daily_rewards import DailyRewardsRunner, RewardsError, gray
+    from src.daily_rewards import DailyRewardsRunner, PASS, RewardsError, gray
 
     if not getattr(DailyRewardsRunner, "_mga_menu_wait_installed", False):
         def patched_menu(self, key):
@@ -439,6 +439,108 @@ def _install_estate_policy():
 
         DailyRewardsRunner._menu = patched_menu
         DailyRewardsRunner._mga_menu_wait_installed = True
+
+    if not getattr(DailyRewardsRunner, "_mga_pass_receipt_patch", False):
+        def patched_pass_finish(self, tab):
+            """Confirm a 侦探行令 one-click claim without clicking it again.
+
+            Upstream reads the page once after the claim: if it already looks
+            like the pass tab it waits up to 5 seconds for the red dot to
+            disappear, without looking for a settlement overlay that arrives
+            later.  Two things can hide the receipt on a slow RDP session:
+
+            * the "行录等级提升" level-up banner (``pass_up``) can appear after
+              the click has been processed, i.e. after the initial tab read;
+            * ``RewardsReader.scene`` checks the pass tab header before
+              ``pass_up``, so a banner drawn over a still readable header is
+              reported as the tab instead of ``pass_up`` and is never
+              dismissed.
+
+            Keep the fail-closed rule (never press 一键收取 twice), but keep
+            reading the full scene during the receipt window, dismiss late
+            已获得 / 等级提升 overlays, and allow more time for the red dot to
+            clear.
+            """
+            start = self._clock()
+            deadline = start + 12.0
+            hard_deadline = start + 30.0
+            confirmed = 0
+            dismissals = 0
+            tpl = getattr(self.reader, "tpl", None)
+            while self._clock() < deadline:
+                image = self._capture()
+                state = self.reader.scene(image)
+                if state not in ("got", "pass_up") and tpl is not None:
+                    if tpl.visible(gray(image), "pass_up", .79):
+                        state = "pass_up"
+                if state == "got":
+                    self.session.log(
+                        "侦探行令 · 已获得提示延迟出现，关闭后继续核对领取状态。"
+                    )
+                    self._dismiss_got()
+                    confirmed = 0
+                    dismissals += 1
+                    if dismissals >= 6:
+                        raise RewardsError(
+                            "侦探行令 settlement did not finish after dismissing "
+                            "已获得 repeatedly.",
+                            code="pass",
+                        )
+                    deadline = max(
+                        deadline, min(hard_deadline, self._clock() + 5.0)
+                    )
+                    continue
+                if state == "pass_up":
+                    self.session.log(
+                        "侦探行令 · 检测到「行录等级提升」提示，处理后继续核对领取状态。"
+                    )
+                    self._wait(1.2)
+                    next_image = self._capture()
+                    still_up = self.reader.scene(next_image) == "pass_up"
+                    if not still_up and tpl is not None:
+                        still_up = tpl.visible(
+                            gray(next_image), "pass_up", .79
+                        )
+                    if still_up:
+                        self._click(640, 555)
+                    confirmed = 0
+                    dismissals += 1
+                    if dismissals >= 6:
+                        raise RewardsError(
+                            "侦探行令 settlement did not finish after dismissing "
+                            "the level-up overlay repeatedly.",
+                            code="pass",
+                        )
+                    deadline = max(
+                        deadline, min(hard_deadline, self._clock() + 5.0)
+                    )
+                    continue
+                if state == tab:
+                    if self.reader.pass_reward(image, tab) == ():
+                        confirmed += 1
+                        if confirmed >= 2:
+                            self.report.claim_confirmed = True
+                            return
+                    else:
+                        confirmed = 0
+                elif state in PASS:
+                    if tab != "pass_tasks":
+                        raise RewardsError(
+                            "行录 page changed unexpectedly; check it manually.",
+                            code="pass",
+                        )
+                    self.report.claim_confirmed = True
+                    return
+                else:
+                    confirmed = 0
+                self._wait(self.poll)
+            raise RewardsError(
+                "侦探行令 reward state did not refresh; not clicking again.",
+                code="pass",
+            )
+
+        DailyRewardsRunner._pass_finish = patched_pass_finish
+        DailyRewardsRunner._mga_pass_receipt_patch = True
 
     if not getattr(AutoEstateTask, "_mga_return_delay", False):
         original_send = AutoEstateTask._send
@@ -894,6 +996,102 @@ def _install_start_task():
     return SpStartTask
 
 
+_TRAINING_DOUBLE_BADGE_V2_ROI = (585, 505, 690, 570)
+_TRAINING_REWARD_MARKER_KEYS = frozenset({
+    "training_reward_side", "training_mark_close", "training_mark",
+})
+_TRAINING_GATE_WORDS_ROI = (641, 214, 1056, 464)
+_TRAINING_GATE_DISTANCE_RE = re.compile(
+    r"^\d+(?:\.\d+)?m$", re.IGNORECASE
+)
+
+
+def _augment_training_hit(hit):
+    """Keep upstream hit() but also recognize the shifted 2x result badge.
+
+    The 1.0.0.36 training result page can draw three 双倍 badges lower than
+    the 2026-12-23 template ROI.  The old ``training_double`` hit only looks
+    at (575, 410)-(687, 492); on 2026-12-28 the first badge matched at
+    (599, 516) with score 0.9166 (the two other badges are at x=747 and
+    x=894).  Probe only the first badge's new slot after the old ROI misses,
+    so a wide match cannot trip hit()'s unique-template guard.  The caller
+    only consults this after 历练成功 + 获得 + 退出历练 are already present.
+    An ambiguous world reward marker is treated as not visible so the
+    existing reward scanner may keep turning (within its own hard limit)
+    instead of aborting the whole task.  No marker is chosen in that case.
+    """
+
+    def augmented(key, x1, y1, x2, y2, threshold=0.90):
+        try:
+            point = hit(key, x1, y1, x2, y2, threshold)
+        except RuntimeError as exc:
+            if (key in _TRAINING_REWARD_MARKER_KEYS
+                    and str(exc) == f"视觉目标存在多个匹配：{key}"):
+                # 2026-12-28 22:10: scene texture produced several weak
+                # training_mark hits (about 0.55 on a 0.54 threshold) while
+                # the reward scanner was turning.  Upstream hit() raises and
+                # that aborts before the real marker comes into view.  Only
+                # this ambiguity is downgraded to "not visible"; clicks and
+                # walk decisions still require a unique, confirmed marker.
+                point = None
+            else:
+                raise
+        if point is not None:
+            return point
+        if key == "training_double":
+            return hit(
+                key, *_TRAINING_DOUBLE_BADGE_V2_ROI, threshold
+            )
+        return None
+
+    return augmented
+
+
+def _training_gate_title_matches(words, target, category):
+    """Ignore only a distance readout such as 4m above the gate title."""
+    title = tuple(
+        word for word in words
+        if not _TRAINING_GATE_DISTANCE_RE.fullmatch(word)
+    )
+    return title == (target, category)
+
+
+def _install_training_gate_ocr_patch(training_flow):
+    """Accept the gate title when its world distance label is also OCR'd.
+
+    Upstream requires the gate ROI's OCR words to be exactly
+    (target, category).  After fast travel on 2026-12-28 the player stood
+    at 4m, so OCR returned (\"4m\", target, category) for the whole 32s
+    entrance wait and the task failed before entering.  Keep upstream's
+    HUD anchor and both title lines; ignore only distance readouts.
+    """
+    if getattr(training_flow, "_sp_gate_distance_ocr_patch", False):
+        return
+
+    original = training_flow._recognize_target
+
+    def with_gate_distance_label(frame, task, hit, target):
+        view = original(frame, task, hit, target)
+        if view.page != "unknown" or target == training_flow.EXERCISE:
+            return view
+        if not hit("hud_h", 310, 25, 365, 88, .84):
+            return view
+        try:
+            words = tuple(
+                word.text for word in
+                training_flow._read(task, frame, _TRAINING_GATE_WORDS_ROI)
+            )
+        except Exception:
+            return view
+        if _training_gate_title_matches(
+                words, target, training_flow._category(target)):
+            return training_flow.Scene("gate_walk")
+        return view
+
+    training_flow._recognize_target = with_gate_distance_label
+    training_flow._sp_gate_distance_ocr_patch = True
+
+
 def _install_cultivation_stamina_task():
     """Register a task that uses the in-game 培养目标 shortfall screen.
 
@@ -1095,11 +1293,39 @@ def _install_cultivation_stamina_task():
                 # Feed it the side we now need instead of resetting to coarse.
                 reverse_view = training_flow.Scene("reward_" + opposite + "_small")
                 self._approach_turn(reverse_view, state)
+                # A single missing-marker frame must not trigger another
+                # reversal.  _approach_turn records "turn"; leaving that in
+                # place made the 2026-12-28 22:20 run alternate 200px
+                # left/right on consecutive scan frames until the 180-turn
+                # limit.  Mark this as a one-shot recovery so the next scan
+                # uses upstream's single-direction sweep until the marker
+                # is visible again.
+                state.last_action = "reverse"
                 return view, False
             return _original_approach_scan(self, view, state, prompt)
 
         training_flow.TrainingFlow._approach_scan = _approach_scan_with_finer_reverse
         training_flow._sp_reward_overshoot_patch = True
+
+    # 2026-12-28 21:59: the 纯化实验（潜质探索） 2x claim succeeded, and the
+    # result screen showed 历练成功 + three 双倍 badges at y≈523.  Upstream
+    # only searched the old y=410..492 badge slot, so double_badge stayed
+    # False; wait(expected="double") waited 14 seconds and reported the
+    # claim as unconfirmed ("Training settlement was not confirmed after
+    # the claim click").  Extend only the template-hit lookup for
+    # training_double; the same helper downgrades ambiguous world reward
+    # markers to not-visible so the bounded scan can continue.  Do not
+    # retry claim clicks or weaken page checks.
+    if not getattr(training_flow, "_sp_result_double_badge_v2_patch", False):
+        _original_training_make_hit = training_flow.make_hit
+
+        def _make_hit_with_new_double_badge(frame):
+            return _augment_training_hit(_original_training_make_hit(frame))
+
+        training_flow.make_hit = _make_hit_with_new_double_badge
+        training_flow._sp_result_double_badge_v2_patch = True
+
+    _install_training_gate_ocr_patch(training_flow)
 
     class SpCultivationStaminaTask(AutoTrainingTask):
         def __init__(self, *args, **kwargs):

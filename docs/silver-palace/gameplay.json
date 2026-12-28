@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-27T17:52:00+08:00",
+  "updated_at": "2026-12-28T22:33:00+08:00",
   "game": {
     "id": "silver-palace",
     "name_zh": "白银之城",
@@ -133,15 +133,18 @@
       "class": "SpCultivationStaminaTask",
       "wrapper_for": "AutoTrainingTask",
       "live_verified": true,
-      "verified_scope": "dry-run 选择实战锻炼（日常筹备）；真实单步完成到 TrainingFlow.goto_list 并在体力不足 30 时安全 completed（0 场、0 消耗）；2026-12-21 09:13 每日流程内连续 3 场 1x、90 体力、回执全部核验并回世界 HUD",
-      "not_verified_scope": "稳定性：2026-12-21 09:07 首轮在奖励倍率页等待 10 秒未识别（0 消耗），09:13 未改逻辑即通过；根因尚未确认",
+      "verified_scope": "dry-run 选择实战锻炼（日常筹备）；真实单步完成到 TrainingFlow.goto_list 并在体力不足 30 时安全 completed（0 场、0 消耗）；2026-12-21 09:13 每日流程内连续 3 场 1x、90 体力、回执全部核验并回世界 HUD；2026-12-28 22:19 2x 结果页徽章兼容后 live 核验 1 场/60 体力（20261228-221718-2351a2d4）；同日 22:29–22:32 全流程 completed（20261228-222904-433246ac，目标已达成跳过）",
+      "not_verified_scope": "2026-12-28 的 2x 徽章、入口 4m 距离 OCR、领奖标记多匹配三项已在 live 验证；越界反转 one-shot 修正在 22:20 触发循环后才加入，22:29 成功局训练跳过、未再触发，待后续实跑；不同日期/副本的长稳性未验证",
       "config": {"Training Mode": "Until Stamina Runs Out", "Training Claim Multiplier": "2x", "Training Combat Timeout (s)": 300, "time_schedule": "daily 22:00 via platform schedule sp-daily-2200; no in-task time check"},
       "scheduled": "platform schedule sp-daily-2200, daily 22:00, enabled",
       "selection": "training_options.SUPPORTED_CATEGORIES 内的普通历练副本，取当前可见缺料行里最靠上的一个；跳过采集区/大世界敌人/重案回顾；沿用仅显示当前危情等级开关",
       "compatibility": [
         "用全量 OCR 去掉空白后找 center_x>300 的「历练」页签，避免只匹配到左上角面包屑",
         "包装 training_flow._list_target：1.0.0.36 的价格图标不再匹配 training_catalog_price 模板；其他严格模板验证通过后，用同一卡片的 training_go / training_potential_go / training_gear_go 补一个价格锚点",
-        "真实体力仍由 TrainingRunner/TrainingBudget 读取并核验，未绕过预算"
+        "真实体力仍由 TrainingRunner/TrainingBudget 读取并核验，未绕过预算",
+        "2026-12-28 结果页 2x 徽章下移：旧 ROI 未命中时仅对 training_double 回退新槽位 (585,505)-(690,570)，不扩大 ROI 以免同屏三个徽章触发多匹配",
+        "2026-12-28 入口 OCR：忽略 4m 这类距离读数，仍要求 HUD 锚点和副本名+分类两行；上游 EXERCISE 分支不变",
+        "2026-12-28 领奖导航：training_mark/training_mark_close/training_reward_side 的多匹配只降级为当前不可见，仍由受限旋转上限安全停止，不选中候选、不点击"
       ]
     }
   },
@@ -161,7 +164,8 @@
       "details": [
         "每日流程已打开 Read Only=false；可领取时点击并核对余额/冷却，冷却中跳过",
         "Accept One Extra Column=true，兼容到账比预告多 1 的取整差",
-        "返回主界面的连续 Esc 在 1.0.0.36 菜单转场可能被吞，sp_ok_worker.py 返回步骤加 1.5 秒间隔与重试"
+        "返回主界面的连续 Esc 在 1.0.0.36 菜单转场可能被吞，sp_ok_worker.py 返回步骤加 1.5 秒间隔与重试",
+        "2026-12-28 22:26 一次地产点击后 10 秒窗口内未确认（收益只自然增 +8、余额未变），平台安全 failed；22:29 下一局开盘时待领取已重置并重新累积、余额读数已增加，显示/回执可能晚于 10 秒窗口；22:31–39 另一轮领取 1,150/42 正常核验。不要据此放宽未确认回执"
       ],
       "evidence": "live"
     },
@@ -189,7 +193,7 @@
         "flows": ["sp-daily"],
         "enabled_in_current_flow": true,
         "live_verified": true,
-        "verified_scope": "2026-12-21 22:00 页面/入口识别通过（当时两 tab 无红点、nothing_ready）；2026-12-25 09:24:58 每日流程在纪事 tab 实际点击一键收取，报告 Sections: roam=failed, pass=claimed、receipt confirmed；行录本次无点击记录",
+        "verified_scope": "2026-12-21 22:00 页面/入口识别通过（当时两 tab 无红点、nothing_ready）；2026-12-25 09:24:58 每日流程在纪事 tab 实际点击一键收取，报告 Sections: roam=failed, pass=claimed、receipt confirmed；行录本次无点击记录；2026-12-28 22:26 每日流程中点击纪事后 1.2 秒出现延迟「已获得」提示，补丁关闭并确认 pass=claimed（纪事、行录）；22:31 再跑 pass=completed/nothing_ready",
         "requires_red_dot": true
       },
       "details": ["免费奖励", "OK-SPA 的 Claim Pass Rewards 一个开关同时管理纪事+行录的一键收取，只有红点时才操作，不买等级/解锁", "2026-12-20 在 1.0.0.36 上曾报 The game menu did not show the target entry 而关闭；2026-12-21 晚按用户要求重新打开并实跑，入口识别通过但当时没有可领红点"],
@@ -223,6 +227,7 @@
         "live_verified": true,
         "verified_scope": "dry-run 选本；低体力安全跳过；2026-12-21 09:13 完整每日流程内连续 3 场 1x、90 体力、回执全部核验并回到世界 HUD",
         "stability_note": "2026-12-21 09:07 首轮在战后奖励倍率页等待 10 秒识别失败（0 消耗）；09:13 未改逻辑重跑通过。失败时会保存 %TEMP%\\mga_sp_training_failure.png，若复现再查。",
+        "stability_note_2026_12_28": "21:59 的 2x 结果页旧徽章 ROI 漏判已修复并于 22:19 实跑核验 1 场/60；同日补入口 4m 距离 OCR、领奖标记多匹配降级和越界回正 one-shot。22:29–22:32 完整流程 completed 时目标已达成跳过训练，one-shot 分支未再实跑触发。",
         "flow_config": {
           "Training Mode": "Until Stamina Runs Out",
           "Training Claim Multiplier": "2x",
@@ -242,7 +247,8 @@
         "上游实现会选最高已解锁难度、战斗、核对领奖；不选队、不买体力",
         "已实跑列表识别、低体力跳过，以及完整 3 场战斗/领奖；奖励倍率页首轮曾识别失败一次，第二轮通过",
         "「待办事项 → 历练」左栏还有「培养目标」，会列出当前目标缺少的材料及可直接前往的来源（见 cultivation_target）",
-        "上游文档明确：目前只有离线测试，尚未完成真机端到端验证"
+        "上游文档明确：目前只有离线测试，尚未完成真机端到端验证",
+        "2026-12-28 2x 结果页徽章下移约 83px（旧模板在新位置 0.9166/0.8848/0.8775，旧 ROI 最大 0.289）；入口 OCR 会带 4m 距离词；世界领奖标记在背景上可能多匹配。对应版本化补丁均已 live 通过一次；详见 docs/silver-palace/README.md §5 第 16–18 项"
       ],
       "evidence": "live"
     },
@@ -376,11 +382,11 @@
       "contains": ["sp.target_training"],
       "excludes": ["sp.coffee", "sp.cardgame"],
       "last_verified": {
-        "date": "2026-12-26",
-        "run_id": "20261226-222416-412e0806",
-        "result": "领奖越过反退补丁安装后手动全流程 completed：sp.start completed；sp.target_training 从 107/240 完成 1 场 2x、实扣 60、回执核验并回世界 HUD；AutoDailyTask completed（城市地产实领 118,436/4,232 并返回主界面，城中漫游领取 80 点档并完成任务，侦探行令无待领）；sp.close completed。本轮正常搜索直接找到右侧标记，未触发背向越界分支",
-        "last_complete_run_id": "20261226-222416-412e0806",
-        "last_failure_run_id": "20261226-220006-d6947076",
+        "date": "2026-12-28",
+        "run_id": "20261228-222904-433246ac",
+        "result": "完整每日流程 completed（22:29:04–22:32:09）：sp.start completed；sp.target_training completed（培养目标已达成、无普通历练来源，跳过、0 消耗）；AutoDailyTask completed（城市地产收益 1,150/42 实领并核验余额/冷却、返回主界面；城中漫游完成任务与 40 点档；侦探行令 completed/nothing_ready）；sp.close completed。12-28 21:59 失败的 2x 回执识别补丁已在 run 20261228-221718-2351a2d4 于 22:19:54 实跑核验 1 场/60 体力，但该局第二场转向循环失败（partial）",
+        "last_complete_run_id": "20261228-222904-433246ac",
+        "last_failure_run_id": "20261228-222347-6f357be2",
         "consecutive_complete_run_ids_2026_12_24": ["20261224-232538-7a9dcb44", "20261224-233034-b04ad72c", "20261224-233400-f5af2600"]
       },
       "schedule_id": "sp-daily-2200"
@@ -480,7 +486,7 @@
     ]
   },
   "automation_files": [
-    {"path": "scripts/sp_ok_worker.py", "role": "无头任务包装器；SpStartTask 登录/更新提示/小月卡奖励/主界面/红藤入口；SpCultivationStaminaTask 读培养目标并交给 AutoTrainingTask；红藤、地产和历练的版本化兼容补丁"},
+    {"path": "scripts/sp_ok_worker.py", "role": "无头任务包装器；SpStartTask 登录/更新提示/小月卡奖励/主界面/红藤入口；SpCultivationStaminaTask 读培养目标并交给 AutoTrainingTask；红藤、地产、历练与侦探行令延迟结算的版本化兼容补丁"},
     {"path": "scripts/sp_quick_launch.py", "role": "子会话内快速启动助手；只认当前会话进程，保持握手共享内存存活"},
     {"path": "scripts/sp_quick_launch_legacy.py", "role": "v0.15.1 直接启动握手实现；v0.15.8 官方启动器 UI 路径不适合子会话，故固定使用此实现"},
     {"path": "scripts/sp_session.py", "role": "当前子会话的白银之城进程/窗口辅助"},
@@ -513,6 +519,8 @@
     "2026-12-25 22:00 定时失败：入口 F 开启历练 单次按键未生效，5s 后报未确认最高已解锁难度或标价；已加 open_prompt 的 F 有限补按（12-26 00:10 重跑首按生效，清体力3场180）。12-26 00:15 又见 HOME→MENU 首次 Esc 无响应导致 MENU 60s 超时，已加 expected=MENU 的3秒补 Esc；00:17 实跑 completed。两项均为有限重试，不能保证消除游戏瞬时输入丢失",
     "2026-12-26 00:34 人工只读巡检：主界面红点只见城中大事（十四日推演第11天待领取）、邮件（12/1000，首封100金币附件，有领取/领取全部）和地产（00:19领取后又开始累积）；阶段计划无红点但阶段8完成4/6、剩希尔伯特旅馆辉煌岁月难度V 0/1和中心环塔探索20% 5/20未达；城中漫游六项进度任务未做但积分130、20-100档全已勾选，无漏领；假想实验、希尔伯特旅馆每周积分、基础训练等周期内容未完成。邮件和十四日推演未领，流程不覆盖",
     "2026-12-26 22:00 定时 sp.target_training 失败：英雄的道路（手法积累）163/240，第一场 2x 成功核验收据并显示 103/240，用结算页再战第二场；战后领奖导航在「左侧 -636px」和「背向标记，向右1800」之间交替直到180步上限，failed、verified=1/spent=60；第二场未扣体力（22:26 重开读为107/240）。AutoDailyTask skipped，sp.close completed。worker 已加越界反退补丁，模拟通过；22:24 手动全流程 completed（本轮只跑1场、未触发该分支），补丁仍待真实越界复现验证"
+    ,
+    "2026-12-27 12:22 与 22:05 两次 AutoDailyTask 在地产、漫游完成后，侦探行令点击「纪事」一键收取后约 5 秒报 reward state did not refresh; not clicking again.（pass=failed）；上游 _pass_finish 只读一次页面且 scene 先匹配页签后匹配 pass_up，5 秒红点等待不处理延迟出现的已获得/行录等级提升提示，且红点刷新可能超过 5 秒。sp_ok_worker.py 已包装 _pass_finish：仍不重复点击一键收取，12 秒回执窗口内每帧检查页签/got/显式 pass_up，关闭提示后再连续两帧确认红点消失，6 次提示或超时后安全失败；离线合成帧模拟通过，待实跑验证"
   ],
   "external_research": [
     {
@@ -630,6 +638,14 @@
     {"run_id": "20261227-153533-22f82efe", "outcome": "TTL=5s + NAV_RECHECK_MAX=5s + hotel_grapple=true 的部分成功：续订→F钩索过第一扇门→完成第1间战斗→按2选发烟硫Lv2、按3选同频回响并F确认→进度1/12到2/12；第2间后反复过门超时/打开暂停菜单（出现5.3-8.1s识别）无进展，15:41写run.stop，sp.hotel cancelled、sp.close completed、run cancelled。未全通，未领住宿激励"},
     {"run_id": "20261227-160807-3529babd .. 20261227-165903-00bcb968 (debug iterations)", "outcome": "升级v0.2.28 main前后逐项定位修复：sp.start后焦点、独立队列、TTL/帧龄门/恢复预算、1.25s转镜等待、UNCOVER_LIMIT、过门窗口、lobby门标OCR；多次 failed/cancelled，曾用人工W推进 combat；详见 docs/silver-palace/hotel.md。最终停在5/12并通过『保留进度→续订』回到该层"},
     {"run_id": "20261227-172912-fe04ae71", "outcome": "★ live 全通（从 progress 5/12 接手）：17:29:12–17:49:30 单节点 sp.hotel 自动完成余下所有房间（含24敌战、首领雷可司·督察），12/12后按『退房离店→退出结算→返回旅馆大厅→返回大世界』回到大世界；sp.hotel completed，日志含已通关/已退房并返回大世界；hotel_claim=false budget=0，未领住宿激励。此前到5/12的调试有手动W/重置辅助，尚未从1/12新局做整次无人复测"},
-    {"run_id": "20261227-174946-c82a51c0", "outcome": "全通之后单独跑平台 sp.close：completed，已核对当前分身的白银之城进程退出"}
+    {"run_id": "20261227-174946-c82a51c0", "outcome": "全通之后单独跑平台 sp.close：completed，已核对当前分身的白银之城进程退出"},
+    {"run_id": "20261227-121749-305a09d3", "outcome": "手动全流程 AutoDailyTask failed partial：地产、漫游完成（实领登录游戏任务和20点档），侦探行令点击纪事一键收取后约5秒报 reward state did not refresh，pass=failed；sp.start/target_training/close completed"},
+    {"run_id": "20261227-220018-45bcafec", "outcome": "22:00 定时 sp-daily failed：sp.start completed；sp.target_training 实战锻炼（日常筹备）1场2x、实扣60、回执核验并回世界HUD；AutoDailyTask failed partial：地产普通收益实领并核验余额/冷却后返回主界面，城中漫游 completed（100点档已领，领取1个任务行），侦探行令点击纪事一键收取后约5秒报 reward state did not refresh，pass=failed；sp.close completed"},
+    {"run_id": "20261228-215913-803fb4ae", "outcome": "21:59 每日流程 failed：sp.start completed；sp.target_training 纯化实验（潜质探索）已实际出现「历练成功」2x 结果页（两排奖励、3 个「双倍」徽章），但旧 training_double ROI 漏判，14 秒后报 Training settlement was not confirmed after the claim click; no retry is allowed.；平台记录 verified=0/spent=0，AutoDailyTask skipped，sp.close completed。22:06 重启后 22:08 读到体力 181/240（21:59 开始时为 240；22:08 失败局未到领奖、22:14 为 182），说明 21:59 的领奖实际扣了 60。未在同局重试"},
+    {"run_id": "20261228-220841-421e1649", "outcome": "sp.start completed；sp.target_training 纯化实验战后世界领奖导航中，training_mark 背景低分多匹配抛 RuntimeError 视觉目标存在多个匹配：training_mark，failed、0 消耗；AutoDailyTask skipped、sp.close completed。失败截图为世界 HUD（含背向领奖标记），已据此加多匹配降级补丁"},
+    {"run_id": "20261228-221248-694d847f", "outcome": "sp.start completed；sp.target_training 快速移动后 32 秒未确认历练入口：真实截图为入口「纯化实验/潜质探索」，OCR 额外返回距离 4m 导致上游严格两行比较失败，failed、0 消耗；AutoDailyTask skipped、sp.close completed"},
+    {"run_id": "20261228-221718-2351a2d4", "outcome": "2x 徽章、入口 4m 距离、标记多匹配三处补丁后的实跑：sp.start completed；sp.target_training 纯化实验首场 22:19:54 receipt verified 1 run(s), 60 stamina (2x)（182→122），随后用结算页「再来一次」进入第二场；第二场战后转向触发越界反转循环（左右 200px 交替）至 180 步，failed/partial（verified=1、spent=60、returned to world HUD=no）；AutoDailyTask skipped、sp.close completed。该轮证明 2x 回执与入口/标记修复在真实游戏有效"},
+    {"run_id": "20261228-222347-6f357be2", "outcome": "sp.start completed；sp.target_training completed（培养目标已无普通历练来源，跳过、0 消耗）；AutoDailyTask failed：22:26:14 点击地产领取后 10 秒窗口内回执未确认（收益 325,619→325,627 仅为自然增长、余额 266,675/398,718 未变），随后城中漫游因页面状态 failed，侦探行令 pass=claimed（纪事/行录实领，延迟「已获得」提示补丁生效）；sp.close completed。22:29 下一局开盘时地产待领取已重置并重新累积为 1,143、余额读数变为 591,902/410,348，说明上次点击后来到账，显示/回执晚于当次 10 秒窗口；游戏内具体数值以实际显示为准"},
+    {"run_id": "20261228-222904-433246ac", "outcome": "★ 全流程 completed：sp.start completed；sp.target_training completed（培养目标已达成、无普通历练来源，跳过、0 消耗）；AutoDailyTask completed：城市地产普通收益 1,150/42 实领并核验（余额 591,902/410,348 → 593,052/410,390、冷却 04:58、返回主界面），城中漫游实领完成任务与 40 点档，侦探行令 completed/nothing_ready（纪事、行录红点已在此前 22:26 领完）；sp.close completed"}
   ]
 }
