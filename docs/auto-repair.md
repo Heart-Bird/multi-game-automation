@@ -25,6 +25,7 @@
    提示词给 DSH 的边界：只读日志/截图、只修仓库、不能操作游戏或调用 twin；
    只能改 `scripts/`、`docs/`、`backend/tests/`、`AGENTS.md`；不能改
    `flows/sp-daily.json` 或领取/倍率/顺序；不能 commit/push。
+   若运行目录有 `*.vision.json`，修复提示词会列出这些本地 Qwen3-VL 只读诊断及对应 `*.vision.png`；它们只是辅助线索，不能替代日志或回执，截图可能含 UID/账号信息，只可在本地查看。
 4. DSH 会话必须把明确决策写到 `incidents/<run_id>/repair-decision.json`：
 
    ```json

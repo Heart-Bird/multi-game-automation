@@ -701,6 +701,23 @@ class AutoRepairService:
                 )
         if incident.get("failure_screenshot"):
             lines.append(f"- 失败时截图（必要时查看）：`{incident['failure_screenshot']}`")
+        vision_files = []
+        if run_dir:
+            try:
+                vision_files = sorted(
+                    str(path) for path in Path(run_dir).glob("*.vision.json")
+                )
+            except OSError:
+                vision_files = []
+        if vision_files:
+            lines.append(
+                "- 本次运行的本地视觉兜底诊断（只读辅助，不替代日志、代码或回执）："
+                + "、".join(f"`{path}`" for path in vision_files)
+            )
+            lines.append(
+                "  对应 `*.vision.png` 可能含 UID/账号信息，只可在本地查看、不要复制进仓库；"
+                "模型给出的结论和坐标可能有误，不能据此自动点击或判定领奖/扣体力成功。"
+            )
         lines += [
             "",
             "## 工作边界",

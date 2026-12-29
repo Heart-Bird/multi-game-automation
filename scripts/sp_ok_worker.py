@@ -68,6 +68,42 @@ def _select_cultivation_dungeon(boxes, dungeon_to_category):
     return name, dungeon_to_category[name], box
 
 
+def _search_cultivation_choice(
+    read, scroll, sleep, select, *,
+    up_steps=3, down_steps=6, wheel=10, settle=0.5,
+):
+    """Read the target page, then search above and below the current view.
+
+    The game remembers the target list's scroll position.  On 2026-12-28 a
+    page left at the top showed no ordinary source in the viewport while
+    ``护卫的刚韧`` was lower in the same 培养目标 list.  Upstream only wheeled
+    up, so a row below the fold was never read.  Positive scroll counts are
+    wheel-up (earlier rows); negative counts are wheel-down.  Keep both
+    directions bounded: the caller still only selects a supported ordinary
+    training dungeon from the page's missing-material rows.
+    """
+
+    def find():
+        return select(read())
+
+    # Let a list that is still populating settle before touching the wheel.
+    for attempt in range(3):
+        choice = find()
+        if choice is not None:
+            return choice
+        if attempt < 2:
+            sleep(settle)
+
+    for direction, steps in ((1, up_steps), (-1, down_steps)):
+        for _ in range(steps):
+            scroll(0.52, 0.60, direction * wheel)
+            sleep(settle)
+            choice = find()
+            if choice is not None:
+                return choice
+    return None
+
+
 def _assist_prompt_confirm_box(boxes):
     """Return the unique 确认 button of the game's 辅助化解 consent dialog."""
     rows = []
@@ -1472,27 +1508,22 @@ def _install_cultivation_stamina_task():
 
         def _read_choice(self):
             labels = list(dungeon_to_category)
-            boxes = self._sp_ocr_boxes(labels, threshold=0.45)
-            choice = _select_cultivation_dungeon(boxes, dungeon_to_category)
-            if choice is not None:
-                return choice
-            # The remembered scroll position may be near the bottom.  Wheel up
-            # over the right list until a supported dungeon is visible.
-            for _ in range(3):
-                self.scroll(0.52, 0.60, 10)
-                self.sleep(0.5)
-                boxes = self._sp_ocr_boxes(labels, threshold=0.45)
-                choice = _select_cultivation_dungeon(boxes, dungeon_to_category)
-                if choice is not None:
-                    return choice
-            return None
+            return _search_cultivation_choice(
+                lambda: self._sp_ocr_boxes(labels, threshold=0.45),
+                self.scroll,
+                self.sleep,
+                lambda boxes: _select_cultivation_dungeon(
+                    boxes, dungeon_to_category
+                ),
+            )
 
         def run(self):
             self._open_target_page()
             choice = self._read_choice()
             if choice is None:
                 message = (
-                    "培养目标：当前可见材料中没有普通历练来源，跳过清体力；"
+                    "培养目标：已检查当前页及上下滚动位置，未发现普通历练来源，"
+                    "跳过清体力；"
                     "未进入副本、未消耗体力。"
                 )
                 self.info_set("Task Result", message)
@@ -1553,6 +1584,62 @@ def _install_cultivation_stamina_task():
     SpCultivationStaminaTask.__module__ = "__main__"
     globals()["SpCultivationStaminaTask"] = SpCultivationStaminaTask
     return SpCultivationStaminaTask
+
+
+def _maybe_record_vision_failure(
+    task, task_key, result_path, detail, *, stop_path=None,
+):
+    """Attach read-only local VLM observations to a failed step.
+
+    Runs only after the task itself failed and while the game is still open.
+    The result is diagnostic only: it never supplies input, a claim decision
+    or a receipt.  Every failure here is swallowed so the original task
+    outcome and detail remain intact.
+    """
+    try:
+        if stop_path is not None and stop_path.is_file():
+            return detail
+        import sp_vision_fallback
+
+        config = sp_vision_fallback.vision_config()
+        if not config.get("enabled"):
+            return detail
+        frame = task.next_frame()
+        if frame is None:
+            return detail
+        import cv2
+
+        image_path = result_path.with_suffix(".vision.png")
+        if not cv2.imwrite(str(image_path), frame):
+            return detail
+        out_path = result_path.with_suffix(".vision.json")
+        height, width = (frame.shape[0], frame.shape[1]) if (
+            getattr(frame, "shape", None) is not None and len(frame.shape) >= 2
+        ) else (1080, 1920)
+        context = {
+            "task": str(task_key),
+            "detail": str(detail or "")[:1600],
+            "image_name": image_path.name,
+            "width": int(width),
+            "height": int(height),
+        }
+        analysis = sp_vision_fallback.run_vision_inference(
+            image_path, context, out_path, config
+        )
+        line = sp_vision_fallback.analysis_detail_line(analysis, out_path.name)
+        if not line:
+            return detail
+        return (str(detail or "").rstrip() + "\n" + line).strip()
+    except Exception as exc:
+        try:
+            print(
+                "vision fallback skipped:",
+                type(exc).__name__, str(exc)[:200],
+                file=sys.stderr, flush=True,
+            )
+        except Exception:
+            pass
+        return detail
 
 
 def main() -> int:
@@ -1654,10 +1741,12 @@ def main() -> int:
                     error = task.info_get("Error")
                     info = task.info_get("Task Result") or task.info_get("结果") or ""
                     if returned is False or error:
-                        status.update(
-                            status="failed",
-                            detail=str(error or info or "OK-SPA 报告任务失败。"),
+                        detail = str(error or info or "OK-SPA 报告任务失败。")
+                        detail = _maybe_record_vision_failure(
+                            task, target_key, result_path, detail,
+                            stop_path=stop_path,
                         )
+                        status.update(status="failed", detail=detail)
                     else:
                         status.update(
                             status="completed",
@@ -1672,7 +1761,12 @@ def main() -> int:
                     )
                     raise
                 except Exception as exc:
-                    status.update(status="failed", detail=str(exc) or type(exc).__name__)
+                    detail = str(exc) or type(exc).__name__
+                    detail = _maybe_record_vision_failure(
+                        task, target_key, result_path, detail,
+                        stop_path=stop_path,
+                    )
+                    status.update(status="failed", detail=detail)
                     raise
 
             task.run = record_run

@@ -247,5 +247,34 @@ class AutoRepairWorkspaceValidationTests(unittest.TestCase):
             self.assertEqual(changed, ["flows/sp-daily.json"])
 
 
+class AutoRepairVisionPromptTests(unittest.TestCase):
+    def test_prompt_lists_local_vision_diagnostics_as_auxiliary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            run_dir = directory / "run"
+            run_dir.mkdir()
+            vision = run_dir / "02-ok-spa-sp-target_training.vision.json"
+            vision.write_text("{}", encoding="utf-8")
+            service = AutoRepairService(
+                base_dir=directory / "state",
+                project_root=ROOT,
+                config_override={"enabled": False},
+            )
+            incident = {
+                "incident_id": self.id(),
+                "run_id": "test-run",
+                "flow_id": "sp-daily",
+                "trigger": "schedule:test",
+                "status": "failed",
+                "error": None,
+                "steps": [],
+                "run_dir": str(run_dir),
+            }
+            prompt = service._build_prompt(incident, directory)
+            self.assertIn(str(vision), prompt)
+            self.assertIn("只读辅助", prompt)
+            self.assertIn("不能据此自动点击", prompt)
+
+
 if __name__ == "__main__":
     unittest.main()

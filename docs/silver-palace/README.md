@@ -1,6 +1,6 @@
 # 白银之城（Silver Palace）玩法与自动化记录
 
-> 维护快照：2026-12-28 22:33（Asia/Shanghai）
+> 维护快照：2026-12-29 09:40（Asia/Shanghai）
 > 结构化数据：[gameplay.json](gameplay.json)
 > 本机环境：简体中文 PC 客户端 1.0.0.36，1920×1080，Windows 子会话；OK-SPA v0.15.8
 >
@@ -105,7 +105,7 @@
 
 - 入口/节点：`sp.target_training`，平台目录里显示「按培养目标清体力」；`scripts/sp_ok_worker.py` 里的 `SpCultivationStaminaTask` 继承上游 `AutoTrainingTask`。`catalog_service.py` 的 `_sp_extra_nodes` 注册了节点，worker 的 `main()` 把该 task key 映射到自定义类。
 - 流程：大世界 `Esc` → 待办事项（等顶部标签真正加载；只按 OCR 匹配「历练」会先命中左上角的面包屑，所以用全量 OCR 找 x>300 的页签）→ 点「历练」→ 左栏「培养目标」→ 等「培养还需获取资源」。
-- 选择：用 OK-SPA 自己的 `training_options.SUPPORTED_CATEGORIES` 生成普通历练副本名单（日常筹备/潜质探索/行装整顿/手法积累），从当前可见的缺料行中选**最靠上的**一个副本；「于采集区获取」「大世界击败…获取」和 `重案回顾` 不会进入候选。不改培养目标，沿用页面当前「仅显示当前危情等级所需材料」开关。
+- 选择：用 OK-SPA 自己的 `training_options.SUPPORTED_CATEGORIES` 生成普通历练副本名单（日常筹备/潜质探索/行装整顿/手法积累），先读当前页；若没有，先向上滚 3 次、再向下滚 6 次，每次滚动后重读，最后从当前可见缺料行中选**最靠上的**一个副本；「于采集区获取」「大世界击败…获取」和 `重案回顾` 不会进入候选。不改培养目标，沿用页面当前「仅显示当前危情等级所需材料」开关。
 - 交接：点左边的对应分类（如「日常筹备」）回到普通副本卡片页，把 `Training Dungeon Category` 和该分类下的副本名写入配置，然后调用父类 `AutoTrainingTask.run()`。当前每日 Flow 的覆盖值是 `Until Stamina Runs Out`、`2x`（2026-12-22 上午用户在界面改了领奖倍率）、`Training Combat Timeout (s)=300`；每场按 2 倍账单结算、不买体力，直到不足以支付下一场。
 - 定时：任务自身没有时间判断；已在平台「定时计划」创建 `sp-daily-2200`，**每天 22:00（Asia/Shanghai）触发 `sp-daily`**，启用、七天全选、`auto_start_twin=true`、`after_action=disconnect`。该记录在平台本地 SQLite（`.tools/`，不提交），不是 Node/DSH 的提醒任务。
 - 本机已验证（2026-12-20 ~ 2026-12-21）：
@@ -114,6 +114,8 @@
   - **完整实跑首轮** `20261221-090750-9e1180ef`：每日流程里的 `AutoDailyTask` completed（地产实际领取并返回、漫游领取）；`sp.target_training` 走到战斗结束、找领奖标记并接近后，在按 F 后 10 秒内未识别到奖励倍率页，报 `未确认历练奖励倍率页面`；`verified=0`、体力花费 0。`sp.close` 正常关闭。
   - **完整实跑成功** `20261221-091319-97fb1e47`：全流程 completed。`AutoDailyTask` 完成（地产 `290 / 10` 实领、余额 `410,189 / 157,140 → 410,479 / 157,150`、冷却 04:59、返回成功；漫游 nothing_ready 后返回世界 HUD）。`sp.target_training` 读取体力 103/240，选「实战锻炼（日常筹备）」，连续 **3 场** 1x 领取均核验成功，**共花费 90 体力**；前两场之后使用结算页的「再来一次」按钮，最后回到世界 HUD；`sp.close` completed。**从进入副本、选最高难度、战斗、领奖到回到世界 HUD 已经实际跑通。**
   - 21 日第一轮失败与第二轮成功之间**没有改动训练识别逻辑**（只加了失败时保存截图的诊断），所以奖励倍率页仍有偶发识别风险，不能算完全稳定。已加入本地失败截图 `%TEMP%\mga_sp_training_failure.png`，下次复现时优先查看。
+  - 2026-12-29 09:22–09:30 `sp-daily` **completed**（`20261229-092259-00169bfd`）：`sp.start` 处理小月卡后 completed；`sp.target_training` 通过新的双向滚动选中「护卫的刚韧（手法积累）」，**3 场 2x、实扣 180、`verified=3`、回世界 HUD**；`AutoDailyTask` 地产、城中漫游、侦探行令全部 completed；`sp.close` completed。选本修复和运行细节见 §5 第 19 项、§6。
+  - 2026-12-29 接入失败截图本地视觉兜底（只读诊断，不参与点击/回执）；见 §5 第 20 项与 [vision-fallback.md](../vision-fallback.md)。
 - 1.0.0.36 所需的兼容补丁：
   - 训练卡片上的价格图标不再命中上游 `training_catalog_price` 模板，上游 `_list_target()` 因此永远拒绝正确的卡片。`sp_ok_worker.py` 在安装该任务时包装 `training_flow._list_target`：其他严格模板检查（顶部页签、当前分类、副本标题、前往按钮、亮度和几何关系）仍执行，只用同一卡片的「前往」按钮补一个价格锚点；真实体力仍由上游 `TrainingRunner` 和 `TrainingBudget` 后续读取/核验，未绕过预算。
   - `行装整顿` 的 `training_catalog_gear_price` 同样做了图标缺失兜底。
@@ -135,7 +137,7 @@
 
 | Flow | 文件 | 有效步骤 | 最近验证 |
 |---|---|---|---|
-| 白银之城每日流程 | [flows/sp-daily.json](../../flows/sp-daily.json) | `sp.start` (retry 1) → `sp.target_training` → `AutoDailyTask` → finally `sp.close` | **2026-12-28 22:29–22:32 completed（`20261228-222904-433246ac`）**：培养目标已达成跳过清体力；AutoDailyTask 地产、城中漫游、侦探行令全部 completed，`sp.close` completed。12-28 21:59 的 2x 回执识别修复已于 22:19 实跑核验 1 场/60；同轮还补了入口 4m 距离 OCR、领奖标记多匹配和越界回正循环，后续稳定性待观察；历史成功见 12-24/25/26 与 §6 |
+| 白银之城每日流程 | [flows/sp-daily.json](../../flows/sp-daily.json) | `sp.start` (retry 1) → `sp.target_training` → `AutoDailyTask` → finally `sp.close` | **2026-12-29 09:22–09:30 completed（`20261229-092259-00169bfd`）**：`sp.start` completed；`sp.target_training` 选「护卫的刚韧（手法积累）」，3 场 2x、实扣 180、回执全部核验并回世界 HUD；`AutoDailyTask` completed；`sp.close` completed。12-29 还修复了培养目标列表只向上滚导致「护卫的刚韧」被误判为无来源的问题（§5 第 19 项），并接入只读视觉兜底（§5 第 20 项）。**2026-12-28 22:29–22:32 completed（`20261228-222904-433246ac`）**：培养目标已达成跳过清体力；AutoDailyTask 地产、城中漫游、侦探行令全部 completed，`sp.close` completed。12-28 21:59 的 2x 回执识别修复已于 22:19 实跑核验 1 场/60；同轮还补了入口 4m 距离 OCR、领奖标记多匹配和越界回正循环，后续稳定性待观察；历史成功见 12-24/25/26 与 §6 |
 | 白银之城·红藤卡牌 | [flows/sp-cardgame.json](../../flows/sp-cardgame.json) | `sp.start` (`Enter Redvine=true`, retry 1, timeout 720) → `AutoCardGameTask` → finally `sp.close` | 2026-12-20 22:04/22:19 进行中/实领过奖励 |
 | 白银之城·希尔伯特旅馆 | [flows/sp-hotel.json](../../flows/sp-hotel.json) | `sp.hotel`（需游戏已打开；timeout 3600）→ finally `sp.close` | **全通（从 5/12 接手）**：2026-12-27 17:29–17:49 `sp.hotel` completed 到 12/12、退房并返回大世界；未领住宿激励；另跑 `sp.close` completed。17:29 前到 5/12 的调试有手动辅助，未做从 1/12 新入住开始的整次无人回归。详见 [hotel.md](hotel.md) |
 
@@ -194,6 +196,9 @@
 17. **历练入口 OCR 带距离读数**：2026-12-28 22:12 快速移动后角色已站在入口，截图显示「纯化实验/潜质探索」，但 OK-SPA OCR 在 ROI `(641,214,1056,464)` 返回 `("4m","纯化实验","潜质探索")`，上游 `words(...) == (target, _category(target))` 严格要求两行，32 秒都判为 unknown，最后报 `快速移动后未确认历练入口`。worker 新增 `_install_training_gate_ocr_patch`：仅在原识别返回 unknown、目标不是上游已处理的 `实战锻炼`、且 `hud_h` HUD 锚点仍在时，读取同一 ROI 并只忽略 `^\d+(\.\d+)?m$` 的距离词；仍必须同时匹配副本名和分类两行。用真实截图与真实 OCR 验证 `unknown → gate_walk`；live 22:17 该轮已通过入口并完成一次 2x 领奖。
 18. **世界领奖标记背景低分多匹配**：2026-12-28 22:10 战斗后在世界找领奖标记时，`training_mark`（阈值 0.54）在背景上出现多个 0.544–0.551 的弱匹配，上游 `hit()` 因非唯一直接抛 `NavigationError: 视觉目标存在多个匹配：training_mark`，任务在转视角寻找真正标记前就中止。worker 现在只把 `training_mark`、`training_mark_close`、`training_reward_side` 的「视觉目标存在多个匹配：<key>」异常降级为「该标记当前不可见」，让上游 `_reward_marker` 返回 `reward_scan` 并继续受限搜索（120/180 步上限不变）；不选中任何候选、不点击。其它模板的多匹配和其它异常照常抛出。真实失败帧验证：打补丁前抛异常，打补丁后返回 `reward_scan`（背向标记）；live 22:17 该轮战后转 1 步即点击领奖并在 22:19:54 核验 2x。
 
+19. **培养目标缺料列表双向滚动**：2026-12-28 22:25、22:30 和 12-29 复查前，`sp.target_training` 报「当前可见材料中没有普通历练来源，跳过清体力」，但用户看到「护卫的刚韧」仍可打。根因是旧 `_read_choice` 在当前视口找不到候选时只向上滚 3 次；页面停在顶部时，下方的目标行永远不会被读到。worker 现改为 `_search_cultivation_choice`：先最多重读 3 次（等列表稳定），再上滚 3 次、下滚 6 次（每次滚后 OCR 重读）；仍只选 `training_options.SUPPORTED_CATEGORIES` 里当前可见缺料行的最靠上普通历练副本。跳过提示改为「已检查当前页及上下滚动位置」。2026-12-29 09:26:01 live 明确选中「护卫的刚韧（手法积累）」，随后 3 场 2x 全部核验、实扣 180（§6）。
+20. **失败画面本地视觉兜底**：2026-12-29 接入。任务失败后、`sp.close` 前抓当前帧，交给独立 venv 的 Qwen3-VL-4B-Instruct（CUDA 4-bit）只读分析，生成结构化 `*.vision.json` 并把一行摘要追加到失败详情；模型不参与点击、移动、领奖或回执。离线必须设 `USE_HUB_KERNELS=NO`（Transformers 5.25+ 否则会从 HF 拉 `kernels-community/activation`，本机超时后报内核仓库信任错误；不要用 `trust_remote_code=True` 绕过）。自动修复 prompt 会列出 `*.vision.json`。真实 GPU 自测：加载约 13–15s、生成约 13s；加 screen 判定提示前，同一帧一次识别为 `world_hud`，另一次为 `other`/低置信度，加提示后复测为 `world_hud`（置信度仍为 0.0），摘要均说明世界 HUD 无弹窗；故只作辅助线索。`.vision.png` 可能含 UID，只留在 `.tools/flow-runs`，不提交或抄进文档。安装、环境变量与边界见 [vision-fallback.md](../vision-fallback.md)。
+
 ## 6. 本机实跑证据（`.tools/flow-runs`，不提交）
 
 - `20261220-194301-79cf44c1`：城市地产实际领取成功并返回；后续 pass/plan 因模板识别失败被禁用。
@@ -234,6 +239,9 @@
 - `20261228-222904-433246ac`：**2026-12-28 全流程 completed**（22:29:04–22:32:09）。`sp.start` completed；`sp.target_training` completed（培养目标已达成，跳过、0 消耗）；`AutoDailyTask` completed——城市地产普通收益 1,150/42 实领并核验（余额 591,902/410,348 → 593,052/410,390、冷却 04:58、返回主界面），城中漫游实领完成任务与 40 点档，侦探行令 completed（nothing_ready）；`sp.close` completed。
 - 旧调研/参考资料：[research/白银之城自动化调研-2026-12-17.md](../../research/白银之城自动化调研-2026-12-17.md)、[research/大世界自动采集方案调研-2026-12-17.md](../../research/大世界自动采集方案调研-2026-12-17.md)。这些是外部工具调研，不是当前平台的实现记录。
 - 大世界采集/打怪素材自动化（2026-12-21 复核）：[research/白银之城大世界采集与打怪素材自动化-2026-12-21.md](../../research/白银之城大世界采集与打怪素材自动化-2026-12-21.md)。结论是暂未发现纯视觉的现成全自动方案；现有公开零件是 ok-sp 巡游路线、Aura collection-atlas、小地图定位/开战后自动战斗，具体注入类只作风险记录。
+
+- `20261229-092259-00169bfd`：**2026-12-29 每日流程 completed**（09:22:59–09:30:27）。`sp.start` completed（处理小月卡后确认主界面）；`sp.target_training` 通过新的双向滚动选中「护卫的刚韧（手法积累）」，3 场 2x、实扣 180、`verified=3`、回世界 HUD；`AutoDailyTask` completed——城市地产普通收益 147,353/5,262 实领并核验（余额 540,412/410,390 → 687,765/415,652、冷却 04:58、返回主界面），城中漫游，侦探行令 claimed（returned HUD）；`sp.close` completed。
+- 2026-12-29 视觉兜底自测（不操作游戏）：一张 1920×1080 真实训练失败帧经本地 Qwen3-VL-4B 4-bit GPU 分析；worker 钩子保留了原失败详情并写出 `.vision.json/.vision.png`，加载约 13s、生成约 13s。加 screen 判定提示前，同帧两次输出 `screen` 分别为 `world_hud` 和 `other`（置信度 0），加提示后复测为 `world_hud`（置信度仍 0）；摘要均正确描述为世界 HUD 无弹窗。只作辅助线索，详见 [vision-fallback.md](../vision-fallback.md)。
 
 ## 7. 网上清体力方案（2026-12-20 复核）
 
