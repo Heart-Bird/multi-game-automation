@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-30T21:10:00+08:00",
+  "updated_at": "2026-12-30T22:25:00+08:00",
   "game": {
     "id": "silver-palace",
     "name_zh": "白银之城",
@@ -227,10 +227,11 @@
         "flows": ["sp-daily"],
         "enabled_in_current_flow": true,
         "live_verified": true,
-        "verified_scope": "dry-run 选本；低体力安全跳过；2026-12-21 09:13 完整每日流程内连续 3 场 1x、90 体力、回执全部核验并回到世界 HUD；2026-12-29 09:22–09:30 每日流程内通过双向滚动选中护卫的刚韧（手法积累），3 场 2x、实扣 180、回执全部核验、回到世界 HUD",
+        "verified_scope": "dry-run 选本；低体力安全跳过；2026-12-21 09:13 完整每日流程内连续 3 场 1x、90 体力、回执全部核验并回到世界 HUD；2026-12-29 09:22–09:30 每日流程内通过双向滚动选中护卫的刚韧（手法积累），3 场 2x、实扣 180、回执全部核验、回到世界 HUD；2026-12-30 22:13–22:20 每日流程内选「凶手的执意（手法积累）」，3 场 2x、实扣 180、verified=3、回执全部核验、回世界 HUD（run 20261230-221356-e8efc44b）",
         "stability_note": "2026-12-21 09:07 首轮在战后奖励倍率页等待 10 秒识别失败（0 消耗）；09:13 未改逻辑重跑通过。失败时会保存 %TEMP%\\mga_sp_training_failure.png，若复现再查。",
-        "stability_note_2026_12_28": "21:59 的 2x 结果页旧徽章 ROI 漏判已修复并于 22:19 实跑核验 1 场/60；同日补入口 4m 距离 OCR、领奖标记多匹配降级和越界回正 one-shot。22:29–22:32 完整流程 completed 时目标已达成跳过训练，one-shot 分支未再实跑触发。",
+        "stability_note_2026_12_28": "21:59 的 2x 结果页旧徽章 ROI 漏判已修复并于 22:19 实跑核验 1 场/60；同日补入口 4m 距离 OCR、领奖标记多匹配降级和越界回正 one-shot。22:29–22:32 完整流程 completed 时目标已达成跳过训练，one-shot 分支未再实跑触发。（2026-12-30：该 one-shot 反向补丁因在 -568px 边缘标记造成 200px 左/右循环已移除，换成上游 main 的右扫保护；见 stability_note_2026_12_30）",
         "stability_note_2026_12_29": "双向滚动选本修复后，09:26:01 live 选中护卫的刚韧（手法积累）；3 场 2x、实扣 180、verified=3、回世界 HUD，随后 AutoDailyTask completed。修复前 12-28 的误跳过是因为只向上滚；不要改回。",
+        "stability_note_2026_12_30": "三次领奖导航失败后：① reward=True 且原因为「未确认目标指引或交互提示，停止移动」的 3 秒确认窗口延长到 10 秒；② 移除 12-28 反向补丁，按 OK-SPA main 在 last_action==scan 时遇到左侧 reward_left* 继续向右扫描（22:00 定时 run 曾 -568px 左/右 200px 每秒循环，已人工取消）；③ 领奖导航追加最多 3 轮×18 步走路预算，仅在原错误为「接近目标未完成，未继续移动」且新鲜帧仍为 reward_walk 时（22:07 run 曾 18 步后仍距 15m，verified=0、0 消耗）。右扫保护在 20261230-221356-e8efc44b 触发 3 次后领奖成功，该 run 训练 3 场 2x 实扣 180、verified=3、回世界 HUD，AutoDailyTask completed；10 秒窗口与追加走路预算在该成功 run 未触发（后者仅离线单测）。不要改回旧反向补丁或绕过领奖页面确认。",
         "flow_config": {
           "Training Mode": "Until Stamina Runs Out",
           "Training Claim Multiplier": "2x",
@@ -391,11 +392,11 @@
       "contains": ["sp.target_training"],
       "excludes": ["sp.coffee", "sp.cardgame"],
       "last_verified": {
-        "date": "2026-12-29",
-        "run_id": "20261229-092259-00169bfd",
-        "result": "完整每日流程 completed（09:22:59–09:30:27）：sp.start 处理小月卡后 completed；sp.target_training 通过新的上下双向滚动选中护卫的刚韧（手法积累），3 场 2x、实扣 180、verified=3、回世界 HUD；AutoDailyTask 地产普通收益 147,353/5,262 实领并核验（余额 540,412/410,390 → 687,765/415,652、冷却 04:58、返回主界面），城中漫游，侦探行令 claimed；sp.close completed。修复前 12-28 的“没有普通历练来源”跳过是只向上滚导致；12-29 已实跑证明修复",
-        "last_complete_run_id": "20261229-092259-00169bfd",
-        "last_failure_run_id": "20261228-224418-291db04a",
+        "date": "2026-12-30",
+        "run_id": "20261230-221356-e8efc44b",
+        "result": "完整每日流程 completed（22:13:56–22:20:11）：sp.start completed；sp.target_training 选「凶手的执意（手法积累）」，3 场 2x，体力 182→122→62、实扣 180、verified=3、3 次回执核验、回世界 HUD（第 2/3 场用结算页「再来一次」）；AutoDailyTask completed（城市地产普通收益 35,676/1,272 实领并核验、漫游、侦探行令 claimed）；sp.close completed。此前 21:47 failed、22:00 定时 run 因循环人工取消、22:07 failed；右扫保护在成功 run 触发 3 次后找到右侧标记，10 秒确认窗口和追加走路预算未触发",
+        "last_complete_run_id": "20261230-221356-e8efc44b",
+        "last_failure_run_id": "20261230-214701-dcadee1f",
         "consecutive_complete_run_ids_2026_12_24": ["20261224-232538-7a9dcb44", "20261224-233034-b04ad72c", "20261224-233400-f5af2600"]
       },
       "schedule_id": "sp-daily-2200"
@@ -542,7 +543,8 @@
     "2026-12-26 00:34 人工只读巡检：主界面红点只见城中大事（十四日推演第11天待领取）、邮件（12/1000，首封100金币附件，有领取/领取全部）和地产（00:19领取后又开始累积）；阶段计划无红点但阶段8完成4/6、剩希尔伯特旅馆辉煌岁月难度V 0/1和中心环塔探索20% 5/20未达；城中漫游六项进度任务未做但积分130、20-100档全已勾选，无漏领；假想实验、希尔伯特旅馆每周积分、基础训练等周期内容未完成。邮件和十四日推演未领，流程不覆盖",
     "2026-12-26 22:00 定时 sp.target_training 失败：英雄的道路（手法积累）163/240，第一场 2x 成功核验收据并显示 103/240，用结算页再战第二场；战后领奖导航在「左侧 -636px」和「背向标记，向右1800」之间交替直到180步上限，failed、verified=1/spent=60；第二场未扣体力（22:26 重开读为107/240）。AutoDailyTask skipped，sp.close completed。worker 已加越界反退补丁，模拟通过；22:24 手动全流程 completed（本轮只跑1场、未触发该分支），补丁仍待真实越界复现验证"
     ,
-    "2026-12-27 12:22 与 22:05 两次 AutoDailyTask 在地产、漫游完成后，侦探行令点击「纪事」一键收取后约 5 秒报 reward state did not refresh; not clicking again.（pass=failed）；上游 _pass_finish 只读一次页面且 scene 先匹配页签后匹配 pass_up，5 秒红点等待不处理延迟出现的已获得/行录等级提升提示，且红点刷新可能超过 5 秒。sp_ok_worker.py 已包装 _pass_finish：仍不重复点击一键收取，12 秒回执窗口内每帧检查页签/got/显式 pass_up，关闭提示后再连续两帧确认红点消失，6 次提示或超时后安全失败；离线合成帧模拟通过，待实跑验证"
+    "2026-12-27 12:22 与 22:05 两次 AutoDailyTask 在地产、漫游完成后，侦探行令点击「纪事」一键收取后约 5 秒报 reward state did not refresh; not clicking again.（pass=failed）；上游 _pass_finish 只读一次页面且 scene 先匹配页签后匹配 pass_up，5 秒红点等待不处理延迟出现的已获得/行录等级提升提示，且红点刷新可能超过 5 秒。sp_ok_worker.py 已包装 _pass_finish：仍不重复点击一键收取，12 秒回执窗口内每帧检查页签/got/显式 pass_up，关闭提示后再连续两帧确认红点消失，6 次提示或超时后安全失败；离线合成帧模拟通过，待实跑验证",
+    "2026-12-30 每日流程训练领奖导航：21:47 run 在结算页「再来一次」第 2 场后 3 秒确认窗口超时报「未确认目标指引或交互提示，停止移动」（视觉截图实际为可识别世界 HUD）→ 领奖确认窗口延长到 10 秒；22:00 定时 run 在 -568px 形成「左转 200/反向 200」每秒循环 → 移除 12-28 反向补丁，换成 OK-SPA main 的右扫保护（scan 中遇左侧 reward_left* 继续向右 1800px 扫描）；22:07 run 在 18 步后仍距真奖励标记 15m、报「接近目标未完成，未继续移动」（verified=0、0 消耗）→ 领奖导航追加最多 3 轮×18 步预算，仅在新鲜帧仍为 reward_walk 时。22:13 手动 run 20261230-221356-e8efc44b 全流程 completed（3 场 2x、实扣 180、verified=3、AutoDailyTask completed）；右扫保护触发 3 次，10 秒窗口和追加走路预算未触发（后者仅离线单测）"
   ],
   "external_research": [
     {
@@ -675,6 +677,10 @@
     {"run_id": "20261230-195712-8c5e6c4b", "outcome": "入口 Esc 重试后 sp.start 19:59:03 completed；红藤仍复现目标分误读/分数异常，20:03:46 failed、sp.close completed；视觉兜底再次触发（battle、无弹窗）"},
     {"run_id": "20261230-200408-c67bc685", "outcome": "目标分框修复 live：目标已核对 18/24 120000，18–21 回合出牌/商店并胜利，通关点结算、尝试领取奖励（行程 140）；但成功页「跳过并退出」未匹配成「跳过」，被误判失败并点「重新挑战」→ 1/14 新局。20:18 手动停止 cancelled、sp.close completed；证实结算页误判会阻断角色切换"},
     {"run_id": "20261230-201909-7b7a3eff", "outcome": "成功页兼容修复 live：20:35:22 与 20:49:15 点 退出 回到角色页（不再重新挑战）；20:49:42 角色页 OCR 红蔷薇 已通关8/8，但当时完成正则只认 3/3，继续点挑战；20:50 停止应用完成判定修复，cancelled、sp.close completed"},
-    {"run_id": "20261230-205049-6dd76852", "outcome": "★ 红藤角色切换 live（20:50:49–21:06:55）：sp.start completed；20:52:50 与 21:06:11 两次 角色全通，切到下一个角色（红蔷薇 已通关8/8 → 02 阿芙 0/3）；首次切换因先前人工中断遗留红蔷薇未完成对局，阿芙 点挑战 被 当前对局未完成 挡住，暂停后人工切回红蔷薇续完 1/14（行程 2/300、消耗 5 时跳过领奖）再切换；21:06:14 选择最高可用难度 I、21:06:15 开新局、21:06:24 目标已核对 1/12 150 并出牌、21:06:42 胜利 1/12；验证达成后手动停止，AutoCardGameTask cancelled、sp.close completed"}
+    {"run_id": "20261230-205049-6dd76852", "outcome": "★ 红藤角色切换 live（20:50:49–21:06:55）：sp.start completed；20:52:50 与 21:06:11 两次 角色全通，切到下一个角色（红蔷薇 已通关8/8 → 02 阿芙 0/3）；首次切换因先前人工中断遗留红蔷薇未完成对局，阿芙 点挑战 被 当前对局未完成 挡住，暂停后人工切回红蔷薇续完 1/14（行程 2/300、消耗 5 时跳过领奖）再切换；21:06:14 选择最高可用难度 I、21:06:15 开新局、21:06:24 目标已核对 1/12 150 并出牌、21:06:42 胜利 1/12；验证达成后手动停止，AutoCardGameTask cancelled、sp.close completed"},
+    {"run_id": "20261230-214701-dcadee1f", "outcome": "手动 sp-daily failed（21:47:01–21:53:09）：sp.start completed；sp.target_training 选「凶手的执意（手法积累）」，第 1 场 2x/60 已回执核验并点「再来一次」打第 2 场；21:50:44 朝左 -550px 转 1800 后连续 3 秒「未确认目标指引或交互提示，停止移动」，partial（verified=1、spent=60），AutoDailyTask skipped、sp.close completed。视觉兜底截图 world_hud、无弹窗（真实画面已是可识别世界 HUD）"},
+    {"run_id": "20261230-220007-560ef8e9", "outcome": "22:00 定时 sp-daily：sp.start completed；训练 22:01:47 以 179/240 进入「凶手的执意」，第 1 场领奖导航在 -568px 形成 左转 200→丢失→反向回 200→同帧 的每秒循环（旧反向补丁周期）。22:04:37 人工 run.stop，22:04:48 cancelled、sp.close completed；未完成训练/日常"},
+    {"run_id": "20261230-220731-0c9d2b88", "outcome": "手动 sp-daily failed（22:07:31–22:13:04）：sp.start completed；sp.target_training 选「凶手的执意（手法积累）」181/240；右扫保护触发 17 次并锁定 training_mark 真奖励标记（15m），走满 18 步仍未到交互点，报「接近目标未完成，未继续移动」（failed、verified=0、spent=0）；AutoDailyTask skipped、sp.close completed"},
+    {"run_id": "20261230-221356-e8efc44b", "outcome": "★ 2026-12-30 每日流程 completed（22:13:56–22:20:11）：sp.start completed；sp.target_training 选「凶手的执意（手法积累）」，3 场 2x，体力 182→122→62、实扣 180、verified=3、3 次回执核验、回世界 HUD（第 2/3 场用结算页「再来一次」）；右扫保护触发 3 次后领奖成功；AutoDailyTask completed（城市地产普通收益 35,676/1,272 实领并核验、余额 970,332/729,854→1,006,010/731,126、返回主界面；漫游；侦探行令 claimed）；sp.close completed。10 秒确认窗口和追加走路预算未触发"}
   ]
 }

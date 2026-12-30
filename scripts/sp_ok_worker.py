@@ -1192,6 +1192,78 @@ def _training_gate_title_matches(words, target, category):
     return title == (target, category)
 
 
+_TRAINING_REWARD_CONFIRM_REASON = "未确认目标指引或交互提示，停止移动"
+_TRAINING_REWARD_CONFIRM_TIMEOUT = 10.0
+
+
+def _training_reward_wait_timeout(timeout, reason, reward):
+    """Give only the post-battle reward approach a longer settle window.
+
+    On 2026-12-30 the second run (started with the result page's 再来一次)
+    had just turned 1800 px toward a reward marker when the 3-second
+    confirmation window expired; the screenshot taken about a second later
+    showed the normal open-world HUD again.  Waiting longer for the same
+    accepted reward navigation page cannot click or move anything.  Other
+    waits and all non-reward timeouts stay unchanged.
+    """
+    if (reward and str(reason) == _TRAINING_REWARD_CONFIRM_REASON
+            and float(timeout) == 3.0):
+        return _TRAINING_REWARD_CONFIRM_TIMEOUT
+    return timeout
+
+
+def _training_reward_turn_side(page):
+    """Return left/right for a ``reward_*`` navigation page, else None."""
+    text = str(page or "")
+    if not text.startswith("reward_"):
+        return None
+    return text.split("_", 1)[1].split("_", 1)[0]
+
+
+def _training_keep_rightward_scan(last_action, page):
+    """Keep a rightward reward scan going when a left edge crest appears.
+
+    Ported from OK-SPA main's ``TrainingFlow._approach`` guard.  Turning left
+    at that point undoes the rightward scan and can bounce between the same
+    two frames forever (observed 2026-12-30 22:02-22:04 at -568 px).  Continue
+    scanning right until the marker is confirmed on the right or in the
+    centre band.
+    """
+    return (last_action == "scan"
+            and _training_reward_turn_side(page) == "left")
+
+
+_TRAINING_REWARD_WALK_PASSES = 3
+_TRAINING_APPROACH_EXHAUSTED = "接近目标未完成，未继续移动"
+
+
+def _training_approach_reward_with_extra_walk(flow, approach, view, walk, prompt):
+    """Allow bounded extra forward steps when the reward marker is still shown.
+
+    Upstream caps reward walking at 18 steps.  On 2026-12-30 the real
+    ``training_mark`` icon was still 15 m away after that budget, so the
+    approach raised ``接近目标未完成，未继续移动`` while a centered
+    ``reward_walk`` view was still confirmed.  Up to
+    ``_TRAINING_REWARD_WALK_PASSES`` budgets are allowed, but only after a
+    fresh sample still shows ``reward_walk``.  Any other page or error stops
+    immediately; no input is sent by this helper itself.
+    """
+    for attempt in range(_TRAINING_REWARD_WALK_PASSES):
+        try:
+            return approach(flow, view, walk, prompt, reward=True)
+        except RuntimeError as exc:
+            if (attempt >= _TRAINING_REWARD_WALK_PASSES - 1
+                    or str(exc) != _TRAINING_APPROACH_EXHAUSTED):
+                raise
+            flow._report_navigation(
+                f"领奖点仍可见，继续向前移动（追加第 {attempt + 1} 次步数预算）"
+            )
+            fresh = flow.sample(True)
+            if getattr(fresh, "page", None) != walk:
+                raise
+            view = fresh
+
+
 def _install_training_gate_ocr_patch(training_flow):
     """Accept the gate title when its world distance label is also OCR'd.
 
@@ -1406,42 +1478,97 @@ def _install_cultivation_stamina_task():
         training_flow.TrainingFlow.send = _send_with_open_prompt_retry
         training_flow._sp_open_prompt_retry_patch = True
 
-    # A coarse steering turn can carry the camera just past the reward crest.
-    # The next frame is then ``reward_scan`` (only the behind/overshot crest
-    # remains), and upstream resets both its side and turn-level memory before
-    # turning a full 1800 px right.  If the coarse turn was to the left this
-    # exactly undoes it: left 1800 -> scan -> right 1800 -> the same left
-    # -636px frame, forever, until the 180-turn limit.  Keep the memory across
-    # that scan and reverse by the next finer step.  A scan after a plain
-    # search has last_action == "scan" and still uses upstream's full sweep.
-    if not getattr(training_flow, "_sp_reward_overshoot_patch", False):
-        _original_approach_scan = training_flow.TrainingFlow._approach_scan
+    # 2026-12-30 22:02-22:04: after the second run's reward fight, the marker
+    # sat near the left ROI edge at -568 px.  A left 200 turn lost it -> scan
+    # -> the old 12-28 "reverse by the next finer step" patch turned right
+    # 200 -> the same -568 px frame -> repeated every second until the 180-turn
+    # limit.  OK-SPA main fixed this shape by continuing the rightward scan
+    # whenever a left-side crest appears during an in-progress right scan
+    # (``state.last_action == "scan"``), instead of turning left.  Port that
+    # guard here and drop the reverse patch that created the 200 px ping-pong.
+    if not getattr(training_flow, "_sp_reward_right_sweep_patch", False):
+        _original_approach_turn = training_flow.TrainingFlow._approach_turn
 
-        def _approach_scan_with_finer_reverse(self, view, state, prompt):
-            if (state.last_action == "turn"
-                    and state.last_side in ("left", "right")):
-                opposite = "right" if state.last_side == "left" else "left"
+        def _approach_turn_with_right_sweep_guard(self, view, state):
+            if _training_keep_rightward_scan(
+                    getattr(state, "last_action", None),
+                    getattr(view, "page", None)):
+                state.walk_streak = 0
+                state.last_side = None
+                state.turn_level = 0
+                if state.scan_turns >= training_flow._REWARD_SEARCH_TURNS:
+                    raise RuntimeError(
+                        f"已转动视角寻找 {state.scan_turns} 步，"
+                        "未找到领奖标记或交互提示，停止操作"
+                    )
+                if state.turns_made >= training_flow._REWARD_TURN_LIMIT:
+                    raise RuntimeError(
+                        f"历练领奖视角调整超过 {training_flow._REWARD_TURN_LIMIT} 步"
+                        "仍未确认交互提示，停止操作"
+                    )
+                state.scan_turns += 1
+                state.turns_made += 1
+                self._turn("right")
+                state.last_action = "scan"
                 self._report_navigation(
-                    "领奖标记越过后消失，保留转向记忆并反向小幅回正"
+                    "扫描中看到左侧边缘标记，继续向右转动视角寻找"
+                    f"（第 {state.scan_turns}/"
+                    f"{training_flow._REWARD_SEARCH_TURNS} 步，"
+                    f"本步转动 {abs(training_flow._TURN_STEPS['right'])} 像素）"
                 )
-                # ``_approach_turn`` treats a side flip as a medium/fine
-                # correction and keeps increasing the level on further flips.
-                # Feed it the side we now need instead of resetting to coarse.
-                reverse_view = training_flow.Scene("reward_" + opposite + "_small")
-                self._approach_turn(reverse_view, state)
-                # A single missing-marker frame must not trigger another
-                # reversal.  _approach_turn records "turn"; leaving that in
-                # place made the 2026-12-28 22:20 run alternate 200px
-                # left/right on consecutive scan frames until the 180-turn
-                # limit.  Mark this as a one-shot recovery so the next scan
-                # uses upstream's single-direction sweep until the marker
-                # is visible again.
-                state.last_action = "reverse"
-                return view, False
-            return _original_approach_scan(self, view, state, prompt)
+                return
+            return _original_approach_turn(self, view, state)
 
-        training_flow.TrainingFlow._approach_scan = _approach_scan_with_finer_reverse
-        training_flow._sp_reward_overshoot_patch = True
+        training_flow.TrainingFlow._approach_turn = (
+            _approach_turn_with_right_sweep_guard
+        )
+        training_flow._sp_reward_right_sweep_patch = True
+
+    # 2026-12-30 22:10: after the battle the real reward marker was ~25 m
+    # away; the 18-step budget (W held only 0.12/0.22/0.36 s per step) left
+    # it 15 m away and upstream raised "接近目标未完成".  Grant bounded extra
+    # walking budgets only while a fresh frame still confirms reward_walk;
+    # 3 passes cap it at 54 steps and any other page/error still stops.
+    if not getattr(training_flow, "_sp_reward_walk_budget_patch", False):
+        _original_training_approach = training_flow.TrainingFlow._approach
+
+        def _approach_with_reward_walk_budget(
+                self, view, walk, prompt, *, reward=False):
+            if not reward:
+                return _original_training_approach(
+                    self, view, walk, prompt, reward=False,
+                )
+            return _training_approach_reward_with_extra_walk(
+                self, _original_training_approach, view, walk, prompt,
+            )
+
+        training_flow.TrainingFlow._approach = (
+            _approach_with_reward_walk_budget
+        )
+        training_flow._sp_reward_walk_budget_patch = True
+
+    # 2026-12-30 21:50: after the second run (launched from the result page's
+    # retry button) the reward approach turned 1800 px toward a marker and then
+    # failed ``未确认目标指引或交互提示，停止移动`` after its 3-second window.
+    # The post-failure screenshot about a second later showed the world HUD
+    # (H/Alt) again.  Extend only this reward-mode confirmation window so a
+    # transient HUD/marker recognition gap can settle; still bounded at 10 s,
+    # sends no input, and leaves every other wait and page guard unchanged.
+    if not getattr(training_flow, "_sp_reward_confirm_settle_patch", False):
+        _original_training_wait = training_flow.TrainingFlow.wait
+
+        def _wait_with_reward_settle_window(
+                self, accepted, timeout=10, *,
+                reason="未确认历练下一步，停止操作", reward=False,
+                expected=None):
+            timeout = _training_reward_wait_timeout(timeout, reason, reward)
+            return _original_training_wait(
+                self, accepted, timeout, reason=reason, reward=reward,
+                expected=expected,
+            )
+
+        training_flow.TrainingFlow.wait = _wait_with_reward_settle_window
+        training_flow._sp_reward_confirm_settle_patch = True
 
     # 2026-12-28 21:59: the 纯化实验（潜质探索） 2x claim succeeded, and the
     # result screen showed 历练成功 + three 双倍 badges at y≈523.  Upstream
