@@ -33,7 +33,12 @@
       "on_error": "continue",
       "retry": 0,
       "timeout_sec": 900,
-      "config_overrides": {}
+      "config_overrides": {
+        "红茄种子": false,
+        "糖心包菜种子": false,
+        "狼椒种子": false,
+        "月麻种子": false
+      }
     },
     {
       "id": "step_4_2f3cbc",
@@ -64,7 +69,7 @@
       "id": "n_mxx00sgx_7dj",
       "tool": "ok-ap",
       "task": "HomeInventoryTask",
-      "enabled": true,
+      "enabled": false,
       "on_error": "continue",
       "retry": 0,
       "timeout_sec": null,
@@ -89,11 +94,9 @@
       "retry": 0,
       "timeout_sec": 900,
       "config_overrides": {}
-    }
-  ],
-  "finally": [
+    },
     {
-      "id": "finally_1_d18a8b",
+      "id": "n_my8lmk9n_04y",
       "tool": "ok-ap",
       "task": "ap.close",
       "enabled": true,
@@ -102,5 +105,6 @@
       "timeout_sec": 60,
       "config_overrides": {}
     }
-  ]
+  ],
+  "finally": []
 }

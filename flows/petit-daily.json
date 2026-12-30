@@ -7,7 +7,7 @@
       "id": "petit_s1",
       "tool": "maa-petit",
       "task": "petit.start",
-      "enabled": true,
+      "enabled": false,
       "on_error": "stop",
       "retry": 1,
       "timeout_sec": 600,
@@ -70,9 +70,10 @@
       "enabled": true,
       "on_error": "continue",
       "retry": 0,
-      "timeout_sec": 3600,
+      "timeout_sec": null,
       "config_overrides": {
-        "CoastalFishing_AutoClaimFootprints": true
+        "CoastalFishing_AutoClaimFootprints": true,
+        "CoastalFishing_AutoRecover": true
       }
     }
   ],

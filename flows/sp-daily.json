@@ -17,7 +17,7 @@
       "id": "step_3_144610",
       "tool": "ok-spa",
       "task": "sp.target_training",
-      "enabled": true,
+      "enabled": false,
       "on_error": "stop",
       "retry": 0,
       "timeout_sec": 1800,
@@ -26,6 +26,19 @@
         "Training Runs": 3,
         "Training Claim Multiplier": "2x",
         "Training Combat Timeout (s)": 300
+      }
+    },
+    {
+      "id": "n_my8m1jk0_qc1",
+      "tool": "ok-spa",
+      "task": "AutoTrainingTask",
+      "enabled": true,
+      "on_error": "continue",
+      "retry": 0,
+      "timeout_sec": 1800,
+      "config_overrides": {
+        "Training Dungeon Category": "手法积累",
+        "手法积累": "护卫的刚韧"
       }
     },
     {
@@ -40,7 +53,10 @@
         "Read Only (No Claim)": false,
         "Accept One Extra Column": true,
         "Claim Pass Rewards": true,
-        "Claim Stage Plan Rewards": false
+        "Claim Stage Plan Rewards": false,
+        "Claim Activity Rewards": true,
+        "Clean Up Coffee with Idle Itinerary": true,
+        "Coffee Idle Keep": 220
       }
     }
   ],
