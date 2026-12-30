@@ -180,22 +180,107 @@ def _select_highest_difficulty(task):
     return True
 
 
+# OK-SPA v0.15.8's opponent ROI starts at x=1803, but the game draws a
+# six-digit target such as "120000" from x~1786.  The old box OCRs the visible
+# part as "20000", so the pilot thinks the target is already reached and stops
+# with "分数异常（我方>=对方但没出胜利画面）" on 红藤尽头 (live 2026-12-30,
+# round 18/24).  The "对方：" label ends at x~1781, so 1784 includes the leading
+# digit without pulling the label into the box.  Verified with OK-SPA's own
+# onnxocr on that failure frame: old box -> 20000, widened box -> 120000.
+_CARDGAME_OPP_BOX_V0158 = (1803, 137, 1900, 177)
+_CARDGAME_OPP_BOX_WITH_LEADING_DIGIT = (1784, 137, 1900, 177)
+
+
+def _widen_cardgame_opponent_box(box):
+    """Return the widened opponent-score ROI only for the known upstream box.
+
+    Unknown layouts are returned unchanged so a future OK-SPA update is not
+    silently patched against different coordinates.
+    """
+    if tuple(box) == _CARDGAME_OPP_BOX_V0158:
+        return _CARDGAME_OPP_BOX_WITH_LEADING_DIGIT
+    return box
+
+
+def _enable_cardgame_score_roi(runner, pilot):
+    """Apply the wider opponent ROI to both copies of ``OPP_BOX``.
+
+    ``pilot.py`` imports ``OPP_BOX`` by value from ``runner.py``, so patching
+    only the runner would leave the pilot reading with the old box.  Return
+    True only when the known upstream box was found and replaced.
+    """
+    current = getattr(runner, "OPP_BOX", None)
+    if current is None:
+        return False
+    widened = _widen_cardgame_opponent_box(current)
+    if widened == current:
+        return False
+    runner.OPP_BOX = widened
+    if getattr(pilot, "OPP_BOX", None) is not None:
+        pilot.OPP_BOX = widened
+    return True
+
+
+def _cardgame_btn_compat(lines, name, finder):
+    """Resolve upstream button names, accepting 跳过并退出 as 跳过.
+
+    Game 1.0.0.36's success result page labels the skip button
+    "跳过并退出", while upstream ``_btn(ls, "跳过")`` is an exact whole-text
+    match.  Without this alias the success page has no "跳过" button and is
+    classified as a loss, so the runner clicks "重新挑战" after claiming and
+    restarts the same character forever instead of returning to the
+    character page.
+    """
+    hit = finder(lines, name)
+    if hit is None and name == "跳过":
+        hit = finder(lines, "跳过并退出")
+    return hit
+
+
+def _cardgame_result_is_success(text):
+    """True for the success result page; the loss page says 竞秘失败."""
+    return "竞秘成功" in text and "失败" not in text
+
+
+def _cardgame_done_pattern():
+    """Match a cleared character page: ``已通关N/N`` for any equal N.
+
+    Upstream v0.15.8 only accepts ``已通.?3[/／]3``.  Game 1.0.0.36 shows
+    ``已通关8/8`` once all eight difficulties of the current character are
+    cleared, so the old 3/3-only regex never treats that page as done and
+    the campaign keeps clicking "挑战" instead of the right arrow.  Accept
+    any equal N/N (legacy 3/3, live 8/8) while rejecting partial progress.
+    """
+    return re.compile(r"已通关?\s*(\d{1,2})\s*[/／]\s*\1(?!\d)")
+
+
 def _install_cardgame_policy():
     """Add resume + highest-difficulty handling on top of OK-SPA's runner.
 
     The upstream runner only handles a clean level-selection page and always
     starts the currently selected difficulty.  The added wrapper:
 
+    * widens the opponent-score ROI so a six-digit target is not clipped;
     * cancels the "结算奖励并重置进度" prompt;
     * clicks "继续游戏" when a previous run was left in progress;
     * explicitly clicks the highest unlocked difficulty before starting a new
-      run.
+      run;
+    * treats the success page's "跳过并退出" button as upstream "跳过" and
+      keeps the result marked as a win, so claiming rewards is followed by
+      "退出" rather than "重新挑战";
+    * recognises the current game's "已通关8/8" character page (and legacy
+      3/3) as done so the campaign actually switches characters.
     """
+    from src.cardgame import pilot as cg_pilot
     from src.cardgame import runner as cg
     import re
 
     if getattr(cg.CardGameRunner, "_mga_policy_installed", False):
         return
+    _enable_cardgame_score_roi(cg, cg_pilot)
+    original_btn = cg._btn
+    cg._btn = lambda lines, name: _cardgame_btn_compat(lines, name, original_btn)
+    cg._DONE_RE = _cardgame_done_pattern()
     original_body = cg.CardGameRunner._campaign_body
 
     def patched_campaign_body(self, state):
@@ -221,6 +306,10 @@ def _install_cardgame_policy():
             self._log("开新局", "最高可用难度" if selected else "当前难度")
             self._campaign_click(*cg.FIX["开始竞秘"], 6)
             return None
+        if _cardgame_result_is_success(t):
+            if state.get("last") != "win":
+                self._log("识别竞秘成功，领奖后退出")
+            state["last"] = "win"
         return original_body(self, state)
 
     def patched_pilot_run(self):
@@ -760,9 +849,20 @@ def _install_start_task():
                 return
             self.log_info("开始自动进入红藤秘弈。", notify=False)
             self._wait_world_hud(240)
-            focus_game_window()
-            self.send_key("esc", after_sleep=1.5)
-            self._click_text(["城中动向"], timeout=10, after=1.0)
+            menu_open = False
+            for _attempt in range(4):
+                if self._find_text(["城中大事"], timeout=0.0, threshold=0.5) is not None:
+                    menu_open = True
+                    break
+                focus_game_window()
+                self.send_key("esc", after_sleep=1.0)
+                if self._find_text(["城中大事"], timeout=5.0, threshold=0.5) is not None:
+                    menu_open = True
+                    break
+                self.log_info("未确认主菜单，重试 Esc。", notify=False)
+            if not menu_open:
+                raise RuntimeError("红藤卡牌入口导航超时：Esc 后未找到主菜单「城中大事」。")
+            self._click_text(["城中动向"], timeout=15, after=1.0)
             self._click_text(["万能事务"], timeout=35, after=1.5)
             self._click_text(["红藤秘弈"], timeout=20, after=1.2)
             self._click_text(["快速移动"], timeout=20, after=2.0)
