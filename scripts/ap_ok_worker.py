@@ -102,6 +102,10 @@ def main():
     from ap_restock_policy import install_for_platform
 
     install_for_platform()
+    if name in ("HomeInventoryTask", "HomeOrderTask"):
+        from ap_home_production import install_parallel_production
+
+        install_parallel_production()
     if name != "ApReadyTask":
         install_backpack_close_delay()
 
