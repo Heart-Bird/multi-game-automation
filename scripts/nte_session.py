@@ -109,12 +109,13 @@ def close_game(session):
 
     win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
     try:
-        game.wait(timeout=20)
+        # 给游戏留出释放资源的时间，避免在正常退出过程中强制结束进程。
+        game.wait(timeout=35)
     except psutil.TimeoutExpired:
         if game.is_running():
             try:
                 game.kill()
             except psutil.NoSuchProcess:
                 pass
-            game.wait(timeout=8)
+            game.wait(timeout=20)
     return "completed", "已核对分身内的游戏进程退出。"

@@ -17,6 +17,14 @@ from nte_ok_tasks import NteStep  # noqa: E402
 class NteGenericStep(NteStep):
     title = "通用异环任务节点"
 
+    def prepare_scene(self):
+        # Volleyball starts in a match or its own menus. Returning to the
+        # world here would repeatedly toggle the match menu with Esc.
+        if os.environ.get("NTE_GENERIC_TARGET_CLASS", "").strip() != "VolleyballTask":
+            return super().prepare_scene()
+        if self.in_team_and_world():
+            raise RuntimeError("请先进入排球比赛或结算画面，自动周赛请在选择球员界面启动。")
+
     def perform(self):
         target_class = os.environ.get("NTE_GENERIC_TARGET_CLASS", "").strip()
         override_file = os.environ.get("NTE_GENERIC_CONFIG_JSON", "").strip()

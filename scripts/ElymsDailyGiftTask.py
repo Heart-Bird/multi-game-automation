@@ -18,37 +18,19 @@ class ElymsDailyGiftTask(BaseTask):
         self.description = "打开曳尔沐角色页，等待游戏发放礼物，并核对道具名。"
         self.default_config["等待秒数"] = 120
         self.config_description["等待秒数"] = "5 至 1800 秒。到时仍未发现新礼物，显示超时。"
-        self.instructions = '<a href="https://ok-script.com/">ok-script</a> · 在 Windows 分身里运行。'
+        self.instructions = '<a href="https://ok-script.com/">ok-script</a> · 在当前 Windows 桌面会话里运行。'
 
     @staticmethod
-    def child_session_id():
+    def current_session_id():
         session = ctypes.c_ulong()
-        kernel = ctypes.windll.kernel32
-        wts = ctypes.windll.wtsapi32
-        if not kernel.ProcessIdToSessionId(os.getpid(), ctypes.byref(session)):
+        if not ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(session)):
             raise RuntimeError("无法读取当前 Windows 会话。")
-
-        def query(info_class):
-            address = ctypes.c_void_p()
-            size = ctypes.c_ulong()
-            if not wts.WTSQuerySessionInformationW(
-                None, session.value, info_class, ctypes.byref(address), ctypes.byref(size)
-            ):
-                return b""
-            try:
-                return ctypes.string_at(address, size.value)
-            finally:
-                wts.WTSFreeMemory(address)
-
-        # WTSClientName and WTSIsRemoteSession identify the loopback RDP session.
-        client = query(10).decode("utf-16-le").rstrip("\0")
-        remote = bool(int.from_bytes(query(29), "little"))
-        if not remote or not client or client.casefold() != os.environ.get("COMPUTERNAME", "").casefold():
-            raise RuntimeError("请在本机 Windows 分身里启动 OK-NTE。")
+        if session.value == 0:
+            raise RuntimeError("请在已登录的 Windows 桌面会话里运行。")
         return session.value
 
     def run(self):
-        session_id = self.child_session_id()
+        session_id = self.current_session_id()
 
         script = next(
             (

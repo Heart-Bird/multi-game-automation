@@ -47,7 +47,7 @@ def main() -> int:
     sys.path.insert(0, str(working_dir))
     custom_dir = working_dir / "ok_tasks"
     if custom_dir.is_dir():
-        sys.path.insert(0, str(custom_dir))
+        sys.path.append(str(custom_dir))
 
     may_start = task_key in ("nte.start", "LauncherTask")
     argv = [str(working_dir / "main.py"), "--headless"]
@@ -76,6 +76,16 @@ def main() -> int:
     settings.update(use_gui=False, custom_tasks=True, plugin=False, trigger_tasks=[])
     settings["screenshots_folder"] = str(result_path.with_suffix(".screenshots"))
 
+    # VolleyballTask calls check_skip() directly between rounds. Register its
+    # helper without enabling the other background triggers in headless runs.
+    if task_key == "VolleyballTask":
+        settings["trigger_tasks"] = [
+            entry for entry in config["trigger_tasks"] if entry[1] == "SkipDialogTask"
+        ]
+        if not settings["trigger_tasks"]:
+            raise RuntimeError("排球之星需要 OK-NTE 的 SkipDialogTask。")
+
+
     # Register our NteGenericStep & special steps dynamically without needing files in ok_tasks/
     extra_tasks = [
         ["nte_ok_tasks", "NteStartStep"],
@@ -83,9 +93,8 @@ def main() -> int:
         ["nte_ok_tasks", "NteActivityStep"],
         ["nte_ok_tasks", "NteBattlePassStep"],
         ["NteGenericStep", "NteGenericStep"],
+        ["ElymsDailyGiftTask", "ElymsDailyGiftTask"],
     ]
-    if (custom_dir / "ElymsDailyGiftTask.py").is_file():
-        extra_tasks.append(["ElymsDailyGiftTask", "ElymsDailyGiftTask"])
 
     settings["onetime_tasks"] = [*config.get("onetime_tasks", []), *extra_tasks]
 

@@ -1,13 +1,14 @@
 ﻿<#
 .SYNOPSIS
-在异环分身里领取曳尔沐每天赠送的礼物。
+在指定的 Windows 桌面会话中领取曳尔沐每天赠送的礼物。
 .EXAMPLE
 powershell.exe -NoProfile -File .\scripts\Get-ElymsDailyGift.ps1
 .EXAMPLE
 powershell.exe -NoProfile -File .\scripts\Get-ElymsDailyGift.ps1 -NavigateOnly
 .NOTES
 从已登录的简体中文客户端启动，支持大世界、角色信息页和已出现的礼物弹窗。
-画面为 16:9，至少 1600×900。默认使用分身会话 2；通过 SSH 运行时，临时任务负责进入指定会话。
+画面为 16:9，至少 1600×900。Flow 会传入当前任务所在的会话 ID。
+独立运行时默认使用会话 2，通过临时计划任务进入指定会话。
 输出 JSON。received、reward_visible、ready 的退出码为 0，timeout 为 2，error 为 1。
 #>
 [CmdletBinding()]
@@ -61,12 +62,12 @@ function Invoke-InDesktopSession {
             $taskStatus = $running.State
             if ($taskStatus -eq 3 -and $task.LastTaskResult -notin @(0, 267011)) {
                 if (!(Test-Path -LiteralPath $output)) {
-                    throw "分身任务未能启动，计划任务返回 $($task.LastTaskResult)。"
+                    throw "桌面会话内的任务未能启动，计划任务返回 $($task.LastTaskResult)。"
                 }
             }
             Start-Sleep -Milliseconds 350
         }
-        if (!(Test-Path -LiteralPath $output)) { throw "分身会话 $SessionId 未返回结果。" }
+        if (!(Test-Path -LiteralPath $output)) { throw "桌面会话 $SessionId 内的任务未返回结果。" }
         [IO.File]::ReadAllText($output) | ConvertFrom-Json
     } finally {
         if ($running -and !(Test-Path -LiteralPath $output)) {
@@ -116,7 +117,7 @@ public static class ElymsWindow
     $games = @(Get-Process -Name HTGame -ErrorAction SilentlyContinue | Where-Object {
         $_.SessionId -eq $SessionId -and $_.MainWindowHandle -ne [IntPtr]::Zero
     })
-    if ($games.Count -ne 1) { throw "请在分身会话 $SessionId 内打开异环并进入游戏。" }
+    if ($games.Count -ne 1) { throw "请在桌面会话 $SessionId 内打开异环并进入游戏。" }
     $script:gameWindow = $games[0].MainWindowHandle
     if ([ElymsWindow]::IsIconic($gameWindow)) {
         [void][ElymsWindow]::ShowWindowAsync($gameWindow, 9)
@@ -132,7 +133,7 @@ public static class ElymsWindow
 function Get-GameViewport {
     $focusDeadline = [DateTime]::UtcNow.AddSeconds(2)
     while ([ElymsWindow]::GetForegroundWindow() -ne $gameWindow) {
-        if ([DateTime]::UtcNow -ge $focusDeadline) { throw '异环窗口离开了分身前台。' }
+        if ([DateTime]::UtcNow -ge $focusDeadline) { throw '异环窗口离开了当前桌面的前台。' }
         Start-Sleep -Milliseconds 120
     }
     $rect = New-Object ElymsWindow+Rect
@@ -318,14 +319,14 @@ try {
         $locked = $false
         try {
             try { $locked = $lock.WaitOne(0) } catch [Threading.AbandonedMutexException] { $locked = $true }
-            if (!$locked) { throw '该分身里已有一个曳尔沐礼物任务。' }
+            if (!$locked) { throw '当前桌面会话里已有一个曳尔沐礼物任务。' }
             $result = Invoke-ElymsGift
         } finally {
             if ($locked) { $lock.ReleaseMutex() }
             $lock.Dispose()
         }
     } elseif ($ResultFile) {
-        throw "无法进入分身会话 $SessionId。"
+        throw "无法进入桌面会话 $SessionId。"
     } else {
         $result = Invoke-InDesktopSession
     }

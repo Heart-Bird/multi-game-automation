@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from threading import Event, Thread
 
+import cv2
 import win32api
 import win32con
 import win32gui
@@ -42,7 +43,7 @@ class NteStep(NTEOneTimeTask, BaseNTETask):
                 frame = self.next_frame()
                 if frame is None or frame.shape[:2] != (1080, 1920):
                     raise RuntimeError("未采集到 1920×1080 的异环画面。")
-                self.ensure_main(in_world=True, check_exit=True)
+                self.prepare_scene()
                 status, detail = self.perform()
             except TaskDisabledException as error:
                 stopped = self.executor.exit_event.is_set() or not self.enabled
@@ -54,6 +55,9 @@ class NteStep(NTEOneTimeTask, BaseNTETask):
                 raise
             else:
                 self.record(output, status, detail)
+
+    def prepare_scene(self):
+        self.ensure_main(in_world=True, check_exit=True)
 
     def record(self, output, status, detail):
         self.info_set("任务结果", detail)
@@ -226,6 +230,10 @@ class NteActivityStep(NteStep):
 
             if not claimed:
                 return "failed", "异环未识别到可领取或已领取的活跃度奖励。"
+            # 领奖弹窗会遮挡活跃度进度条，先关闭弹窗，再核对已领取标记。
+            if task.wait_feature(Labels.reward_popup, time_out=2, raise_if_not_found=False):
+                task.log_info("已识别活跃度奖励弹窗，关闭后核对领取状态")
+                task.send_key("esc", after_sleep=1)
             if not task.wait_feature(
                 Labels.f1_activity_claimed, box=Labels.box_f1_activity_reward,
                 time_out=5, raise_if_not_found=False,
@@ -241,7 +249,33 @@ class NteBattlePassStep(NteStep):
         with self.use_native_task(DailyClaimTask) as task:
             if not task.claim_battle_pass_rewards():
                 return "failed", "未能进入环期赏令任务面板。"
-            return "unconfirmed", "已执行环期赏令领取操作，尚未核对奖励。"
+            # 环期奖赏有独立的「获得」弹窗，关闭后才能确认两个页签的领取状态。
+            if not task.find_one(Labels.f2_panel):
+                if not (task.ocr(0.42, 0.22, 0.58, 0.31, match="获得")
+                        and task.ocr(0.36, 0.83, 0.64, 0.94, match="空白区域关闭")):
+                    return "unconfirmed", "未能确认环期奖赏弹窗。"
+                task.log_info("已识别环期奖赏弹窗，关闭后核对领取状态")
+                task.send_key("esc", after_sleep=1)
+
+            if not task.wait_feature(Labels.f2_panel, time_out=5, raise_if_not_found=False):
+                return "unconfirmed", "未能返回环期赏令界面。"
+            return self.verify_rewards(task.next_frame())
+
+    @staticmethod
+    def verify_rewards(frame):
+        # NteStep 已校验 1920×1080。左侧两个页签有红色角标时仍有待领项。
+        if frame is None or frame.shape[:2] != (1080, 1920):
+            return "unconfirmed", "未取得完整的环期赏令画面。"
+        hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+        tabs = hsv[180:428, 50:152]
+        pink = cv2.inRange(hsv, (150, 90, 128), (173, 255, 255))
+        if cv2.countNonZero(pink[180:304, 50:152]) < 250:
+            return "unconfirmed", "未能确认已切换到历练奖赏页。"
+        red = cv2.inRange(tabs, (0, 130, 140), (10, 255, 255))
+        red |= cv2.inRange(tabs, (174, 130, 140), (179, 255, 255))
+        if cv2.countNonZero(red) >= 50 or cv2.countNonZero(pink[853:937, 1150:1494]) >= 500:
+            return "unconfirmed", "环期任务或历练奖赏仍有待领取提示。"
+        return "completed", "已核对环期任务和历练奖赏，无待领取提示。"
 
 
 class NteFurnitureStep(NteStep):
