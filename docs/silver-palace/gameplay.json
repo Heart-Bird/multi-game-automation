@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-30T22:25:00+08:00",
+  "updated_at": "2026-12-31T23:47:00+08:00",
   "game": {
     "id": "silver-palace",
     "name_zh": "白银之城",
@@ -9,7 +9,7 @@
     "locale": "zh-CN",
     "client_version_observed": "1.0.0.36",
     "resolution_observed": "1920x1080",
-    "ok_spa_version": "v0.15.8"
+    "ok_spa_version": "v1.0.11"
   },
   "evidence_levels": {
     "live": "本机通过自动化实跑验证",
@@ -277,10 +277,21 @@
       "evidence": "upstream-doc"
     },
     {
+      "id": "coffee_idle",
+      "name": "速清空闲行程",
+      "consumes": ["free_time"],
+      "automation": {"ok_spa_task": "AutoCoffeeIdleTask", "live_verified": false},
+      "details": [
+        "2026-12-31 live 桌面单节点，客户端版本未复核：营业完成页显示 282/300、消耗 20、奖励 20000，因获得道具标题被误判为到账而停止，未领取。",
+        "v1.0.11 包装器以同帧领取奖励按钮区分待领奖与到账，保留上游核验。原帧回放通过，扣款仅模拟验证。"
+      ],
+      "evidence": "live"
+    },
+    {
       "id": "cardgame",
       "name": "红藤卡牌",
       "entry": ["Esc", "城中动向", "万能事务", "红藤秘弈", "快速移动", "牌桌方向 W", "F"],
-      "consumes": ["free_time when Claim Rewards=true"],
+      "consumes": ["free_time when Claim Rewards=true and Reward Claim Limit>0 (v1.0.11)"],
       "automation": {
         "platform_task": "sp.cardgame",
         "ok_spa_task": "AutoCardGameTask",
@@ -290,6 +301,7 @@
         "live_verified": true
       },
       "details": [
+        "2026-12-31 live 桌面单节点，客户端版本未复核：阿芙丝绒耳室、烛照之台已选中 I、II 但确认失败。v1.0.11 原生推关前归一化难度1、难度Ⅱ，两帧离线回放通过，修复后未实跑。旧配置领奖上限 0 导致 12/12 后跳过领奖。",
         "已接入自动入口；若已经位于红藤界面则直接开始",
         "有未完成对局时点「继续游戏」；新局选最高已解锁难度",
         "1.0.0.36 的变暗提示「点击此处可以观察竞秘者 / 点击任意处继续」必须先在 (960,900) 点击关闭，再识别手牌",

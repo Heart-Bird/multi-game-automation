@@ -13,6 +13,7 @@ import re
 import sys
 import time
 import traceback
+import unicodedata
 from pathlib import Path
 from threading import Event, Thread
 
@@ -254,6 +255,40 @@ def _cardgame_done_pattern():
     return re.compile(r"已通关?\s*(\d{1,2})\s*[/／]\s*\1(?!\d)")
 
 
+def _cardgame_difficulty(text, original):
+    """Prefer the displayed level. Room names repeat across character campaigns."""
+    normalized = unicodedata.normalize("NFKC", str(text))
+    match = re.search(r"难度\s*:?\s*([1-8])(?![0-9A-Za-z])", normalized)
+    if match:
+        return int(match[1])
+    return original(normalized)
+
+
+def _idle_reward_reader(original):
+    def read_reward(frame, read_words, *, two_buttons=False, **options):
+        # v1.0.11 uses 获得道具 as the paid marker, but the pending chest
+        # also has that heading. Use the same frame and button ROI as upstream.
+        dx = -93 if two_buttons else 0
+        button = (1228 + dx, 958, 1346 + dx, 1012)
+        cache = {}
+
+        def words(region):
+            if region not in cache:
+                cache[region] = read_words(region)
+            result = cache[region]
+            if (region == (864, 372, 1054, 450)
+                    and "获得道具" in "".join(result)
+                    and "".join(words(button)) == "领取奖励"):
+                # Route to the native ready parser, which still requires
+                # balance, cost, 1/1, 空闲行程, amount and the claim button.
+                return ()
+            return result
+
+        return original(frame, words, two_buttons=two_buttons, **options)
+
+    return read_reward
+
+
 def _install_cardgame_policy():
     """Add resume + highest-difficulty handling on top of OK-SPA's runner.
 
@@ -278,6 +313,13 @@ def _install_cardgame_policy():
     if getattr(cg.CardGameRunner, "_mga_policy_installed", False):
         return
     _enable_cardgame_score_roi(cg, cg_pilot)
+    if hasattr(cg.CardGameRunner, "_select_difficulty"):
+        # New runners own resume, progress, verified clicks and receipts.
+        # The legacy wrapper calls _campaign_click without its required action.
+        original_selected = cg._selected_difficulty
+        cg._selected_difficulty = lambda text: _cardgame_difficulty(text, original_selected)
+        cg.CardGameRunner._mga_policy_installed = True
+        return
     original_btn = cg._btn
     cg._btn = lambda lines, name: _cardgame_btn_compat(lines, name, original_btn)
     cg._DONE_RE = _cardgame_done_pattern()
@@ -1918,6 +1960,10 @@ def main() -> int:
             _install_cultivation_stamina_task()
         elif target_key == "AutoCardGameTask":
             _install_cardgame_policy()
+        elif target_key == "AutoCoffeeIdleTask":
+            from src.coffee import adapter
+
+            adapter.read_reward = _idle_reward_reader(adapter.read_reward)
         elif target_key in ("AutoDailyTask", "AutoEstateTask"):
             _install_estate_policy()
 
@@ -1958,6 +2004,10 @@ def main() -> int:
             task.config = dict(task.config or task.default_config or {})
             if overrides:
                 task.config.update(overrides)
+            if (target_key == "AutoCardGameTask"
+                    and task.config.get("Claim Rewards") is True
+                    and task.config.get("Reward Claim Limit") == 0):
+                print("红藤卡牌：已开启领奖，但 Reward Claim Limit 为 0，本次只推关，不领奖。", flush=True)
             task.config["Exit After Task"] = False
 
             original_run = task.run
