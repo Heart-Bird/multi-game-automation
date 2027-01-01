@@ -289,6 +289,119 @@ def _idle_reward_reader(original):
     return read_reward
 
 
+_CARDGAME_CAPTURE_MISS = "未捕获到游戏画面，已停止"
+_CARDGAME_CAPTURE_RETRY_SECONDS = 18.0
+
+
+def _retry_cardgame_screen(screen, *, log, sleep, clock,
+                           retry_seconds=_CARDGAME_CAPTURE_RETRY_SECONDS):
+    """Retry only a transient missed capture in the card-game session.
+
+    On 2027-01-01 10:21:56 OK-SPA logged a WGC GPU readback timeout with a
+    0.5 s backend retry while the card-game task's 6 s frame wait returned
+    None.  Upstream ``ForegroundSession.screen()`` raises
+    ``未捕获到游戏画面，已停止`` immediately; ``CardGameRunner`` treats the
+    word 停止 as a stop word and aborts, although the next screenshot shows
+    a healthy battle.  Retry this exact error for a bounded window (18 s).
+    Any other error propagates immediately; this helper sends no input.
+    """
+    first = None
+    deadline = None
+    while True:
+        try:
+            frame = screen()
+        except Exception as exc:
+            if str(exc) != _CARDGAME_CAPTURE_MISS:
+                raise
+            now = clock()
+            if first is None:
+                first = exc
+                deadline = now + retry_seconds
+                try:
+                    log("画面捕获暂时失败，等待重试")
+                except Exception:
+                    pass
+            elif now >= deadline:
+                raise first
+            sleep(0.25)
+            if clock() >= deadline:
+                raise first
+            continue
+        if first is not None:
+            try:
+                log("画面捕获已恢复")
+            except Exception:
+                pass
+        return frame
+
+
+_CARDGAME_BUTTON_ROI = (450, 630, 1500, 760)
+_CARDGAME_BUTTON_KEYS = ("弃牌", "出牌")
+
+
+def _append_cardgame_button_ocr(session, frame, lines):
+    """Add a disabled-button count that full-frame OCR omitted.
+
+    On 2027-01-01 11:17:09 the discard succeeded and the button became the
+    dimmed ``弃牌(0)``; full-frame OCR dropped that line entirely, so
+    ``pilot.settle_action`` never saw the count reach its target 0 and kept
+    waiting.  OCR the button strip only when a battle frame already has
+    回合/出牌/弃牌/火漆 markers and one of the two count labels lacks a
+    digit.  Appended coordinates are restored to the full 1920x1080 frame.
+    No input is sent; all other OCR results are unchanged.
+    """
+    shape = getattr(frame, "shape", None)
+    if shape is None or len(shape) < 2 or tuple(shape[:2]) != (1080, 1920):
+        return lines
+    text = "|".join(str(line.get("t", "")) for line in lines)
+    if ("回合" not in text
+            or not any(key in text for key in ("出牌", "弃牌", "火漆"))):
+        return lines
+    missing = [
+        key for key in _CARDGAME_BUTTON_KEYS
+        if not any(
+            key in str(line.get("t", ""))
+            and re.search(r"\d", str(line.get("t", "")))
+            for line in lines
+        )
+    ]
+    if not missing:
+        return lines
+    x1, y1, x2, y2 = _CARDGAME_BUTTON_ROI
+    try:
+        boxes = session.task.ocr(frame=frame[y1:y2, x1:x2].copy()) or ()
+    except Exception:
+        return lines
+    out = list(lines)
+    found = set()
+    for box in boxes:
+        name = re.sub(r"\s+", "", str(getattr(box, "name", "") or ""))
+        if not name or "UID" in name.upper() or not re.search(r"\d", name):
+            continue
+        key = next((k for k in missing if name.startswith(k)), None)
+        if key is None or key in found:
+            continue
+        x = int(round(float(getattr(box, "x", 0)))) + x1
+        y = int(round(float(getattr(box, "y", 0)))) + y1
+        width = float(getattr(box, "width", 0) or 0)
+        height = float(getattr(box, "height", 0) or 0)
+        out.append({
+            "t": name, "x": x, "y": y,
+            "cx": int(round(x + width / 2)),
+            "cy": int(round(y + height / 2)),
+        })
+        found.add(key)
+    if found:
+        try:
+            session.log(
+                "全屏 OCR 漏读按钮计数，按钮区补读：" + "、".join(sorted(found))
+            )
+        except Exception:
+            pass
+        return out
+    return lines
+
+
 def _install_cardgame_policy():
     """Add resume + highest-difficulty handling on top of OK-SPA's runner.
 
@@ -304,8 +417,13 @@ def _install_cardgame_policy():
       keeps the result marked as a win, so claiming rewards is followed by
       "退出" rather than "重新挑战";
     * recognises the current game's "已通关8/8" character page (and legacy
-      3/3) as done so the campaign actually switches characters.
+      3/3) as done so the campaign actually switches characters;
+    * retries a transient missed frame (WGC GPU readback timeout) for up to
+      18 s instead of treating one empty frame as a terminal stop;
+    * supplements full-frame OCR with a targeted button-strip OCR when a
+      disabled ``弃牌(0)``/``出牌(0)`` label is missing.
     """
+    from src.cardgame import adapter as cg_adapter
     from src.cardgame import pilot as cg_pilot
     from src.cardgame import runner as cg
     import re
@@ -313,6 +431,28 @@ def _install_cardgame_policy():
     if getattr(cg.CardGameRunner, "_mga_policy_installed", False):
         return
     _enable_cardgame_score_roi(cg, cg_pilot)
+    if not getattr(cg_adapter, "_mga_capture_retry_installed", False):
+        _original_card_screen = cg_adapter.CardSession.screen
+
+        def _card_screen_with_capture_retry(self):
+            return _retry_cardgame_screen(
+                lambda: _original_card_screen(self),
+                log=self.log,
+                sleep=self.sleep,
+                clock=time.monotonic,
+            )
+
+        cg_adapter.CardSession.screen = _card_screen_with_capture_retry
+        cg_adapter._mga_capture_retry_installed = True
+    if not getattr(cg_adapter, "_mga_button_ocr_patch", False):
+        _original_card_ocr = cg_adapter.CardSession.ocr
+
+        def _card_ocr_with_button_fallback(self, frame):
+            lines = _original_card_ocr(self, frame)
+            return _append_cardgame_button_ocr(self, frame, lines)
+
+        cg_adapter.CardSession.ocr = _card_ocr_with_button_fallback
+        cg_adapter._mga_button_ocr_patch = True
     if hasattr(cg.CardGameRunner, "_select_difficulty"):
         # New runners own resume, progress, verified clicks and receipts.
         # The legacy wrapper calls _campaign_click without its required action.
