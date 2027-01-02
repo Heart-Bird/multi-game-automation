@@ -48,6 +48,61 @@ class ShiftedTrainingDoubleBadgeTests(unittest.TestCase):
         self.assertEqual(hit("training_double", *self.OLD_ROI, 0.84), (620, 478))
         self.assertEqual(calls, [("training_double", self.OLD_ROI)])
 
+    def test_second_new_badge_slot_is_probed_after_first_misses(self) -> None:
+        calls = []
+        second = sp_ok_worker._TRAINING_DOUBLE_BADGE_V2_ROIS[1]
+
+        def fake_hit(key, x1, y1, x2, y2, threshold=0.90):
+            calls.append((key, (x1, y1, x2, y2), threshold))
+            if key == "training_double" and (x1, y1, x2, y2) == second:
+                return (761, 532)
+            return None
+
+        hit = sp_ok_worker._augment_training_hit(fake_hit)
+        self.assertEqual(hit("training_double", *self.OLD_ROI, 0.84), (761, 532))
+        self.assertEqual(
+            calls,
+            [
+                ("training_double", self.OLD_ROI, 0.84),
+                ("training_double", sp_ok_worker._TRAINING_DOUBLE_BADGE_V2_ROIS[0], 0.84),
+                ("training_double", second, 0.84),
+            ],
+        )
+
+    def test_third_new_badge_slot_is_probed_after_earlier_slots_miss(self) -> None:
+        calls = []
+        third = sp_ok_worker._TRAINING_DOUBLE_BADGE_V2_ROIS[2]
+
+        def fake_hit(key, x1, y1, x2, y2, threshold=0.90):
+            calls.append((key, (x1, y1, x2, y2), threshold))
+            if key == "training_double" and (x1, y1, x2, y2) == third:
+                return (908, 532)
+            return None
+
+        hit = sp_ok_worker._augment_training_hit(fake_hit)
+        self.assertEqual(hit("training_double", *self.OLD_ROI, 0.84), (908, 532))
+        self.assertEqual([call[1] for call in calls], [self.OLD_ROI, *sp_ok_worker._TRAINING_DOUBLE_BADGE_V2_ROIS])
+
+    def test_all_new_badge_slots_miss_returns_none(self) -> None:
+        calls = []
+
+        def fake_hit(key, x1, y1, x2, y2, threshold=0.90):
+            calls.append((key, (x1, y1, x2, y2)))
+            return None
+
+        hit = sp_ok_worker._augment_training_hit(fake_hit)
+        self.assertIsNone(hit("training_double", *self.OLD_ROI, 0.84))
+        self.assertEqual(
+            [call[1] for call in calls],
+            [self.OLD_ROI, *sp_ok_worker._TRAINING_DOUBLE_BADGE_V2_ROIS],
+        )
+
+    def test_training_entrance_after_result_counts_as_world_hud(self) -> None:
+        for page in ("world", "open_prompt", "gate_walk"):
+            self.assertTrue(sp_ok_worker._training_exit_counts_as_world(page))
+        for page in ("", "unknown", "menu", "result", "reward_walk", "battle"):
+            self.assertFalse(sp_ok_worker._training_exit_counts_as_world(page))
+
     def test_other_templates_never_fall_back_to_double_badge_slot(self) -> None:
         calls = []
 

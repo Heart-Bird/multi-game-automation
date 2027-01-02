@@ -108,5 +108,39 @@ class CultivationTargetSearchTests(unittest.TestCase):
         self.assertEqual(choice[0], "护卫的刚韧")
 
 
+class CultivationMoneyFallbackTests(unittest.TestCase):
+    MAPPING_WITH_MONEY = {**MAPPING, "资金筹集": "日常筹备"}
+
+    def test_visible_ordinary_source_is_never_replaced(self):
+        box = _box("护卫的刚韧")
+        choice = ("护卫的刚韧", "手法积累", box)
+        self.assertEqual(
+            sp_ok_worker._cultivation_choice_or_money(
+                choice, self.MAPPING_WITH_MONEY,
+            ),
+            ("护卫的刚韧", "手法积累", False),
+        )
+
+    def test_no_ordinary_source_falls_back_to_money_farming(self):
+        self.assertEqual(
+            sp_ok_worker._cultivation_choice_or_money(
+                None, self.MAPPING_WITH_MONEY,
+            ),
+            ("资金筹集", "日常筹备", True),
+        )
+
+    def test_missing_money_option_returns_none_instead_of_silently_skipping(self):
+        self.assertIsNone(
+            sp_ok_worker._cultivation_choice_or_money(None, MAPPING),
+        )
+        self.assertIsNone(sp_ok_worker._money_farm_choice({}))
+
+    def test_money_farm_choice_reads_category_from_mapping(self):
+        self.assertEqual(
+            sp_ok_worker._money_farm_choice(self.MAPPING_WITH_MONEY),
+            ("资金筹集", "日常筹备"),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

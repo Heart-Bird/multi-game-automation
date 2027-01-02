@@ -14,6 +14,7 @@ import sys
 import time
 import traceback
 import unicodedata
+from dataclasses import replace
 from pathlib import Path
 from threading import Event, Thread
 
@@ -103,6 +104,33 @@ def _search_cultivation_choice(
             if choice is not None:
                 return choice
     return None
+
+
+_MONEY_FARM_DUNGEON = "资金筹集"
+
+
+def _money_farm_choice(dungeon_to_category):
+    """Return (dungeon, category) for the money-farming fallback, or None."""
+    category = (dungeon_to_category or {}).get(_MONEY_FARM_DUNGEON)
+    if not category:
+        return None
+    return _MONEY_FARM_DUNGEON, str(category)
+
+
+def _cultivation_choice_or_money(choice, dungeon_to_category):
+    """Prefer a visible ordinary target source; otherwise farm money.
+
+    Returns ``(dungeon, category, used_money_fallback)`` or ``None`` when
+    neither an ordinary target source nor 资金筹集 is available.  A visible
+    supported source is never replaced by the fallback.
+    """
+    if choice is not None:
+        dungeon, category, _box = choice
+        return dungeon, category, False
+    fallback = _money_farm_choice(dungeon_to_category)
+    if fallback is None:
+        return None
+    return fallback[0], fallback[1], True
 
 
 def _assist_prompt_confirm_box(boxes):
@@ -1315,6 +1343,11 @@ def _install_start_task():
 
 
 _TRAINING_DOUBLE_BADGE_V2_ROI = (585, 505, 690, 570)
+_TRAINING_DOUBLE_BADGE_V2_ROIS = (
+    _TRAINING_DOUBLE_BADGE_V2_ROI,
+    (733, 505, 838, 570),
+    (880, 505, 985, 570),
+)
 _TRAINING_REWARD_MARKER_KEYS = frozenset({
     "training_reward_side", "training_mark_close", "training_mark",
 })
@@ -1327,13 +1360,13 @@ _TRAINING_GATE_DISTANCE_RE = re.compile(
 def _augment_training_hit(hit):
     """Keep upstream hit() but also recognize the shifted 2x result badge.
 
-    The 1.0.0.36 training result page can draw three 双倍 badges lower than
-    the 2026-12-23 template ROI.  The old ``training_double`` hit only looks
-    at (575, 410)-(687, 492); on 2026-12-28 the first badge matched at
-    (599, 516) with score 0.9166 (the two other badges are at x=747 and
-    x=894).  Probe only the first badge's new slot after the old ROI misses,
-    so a wide match cannot trip hit()'s unique-template guard.  The caller
-    only consults this after 历练成功 + 获得 + 退出历练 are already present.
+    The 1.0.0.36 training result page can draw 双倍 badges lower than the
+    2026-12-23 template ROI.  The old ``training_double`` hit only looks at
+    (575, 410)-(687, 492).  Observed lower slots start at x=599 (2026-12-28,
+    score 0.9166), x=747 and x=894 (2027-01-02, 资金筹集, scores 0.8859 and
+    0.8737).  Probe each slot separately after the old ROI misses, so a wide
+    match cannot trip hit()'s unique-template guard.  The caller only
+    consults this after 历练成功 + 获得 + 退出历练 are already present.
     An ambiguous world reward marker is treated as not visible so the
     existing reward scanner may keep turning (within its own hard limit)
     instead of aborting the whole task.  No marker is chosen in that case.
@@ -1357,9 +1390,10 @@ def _augment_training_hit(hit):
         if point is not None:
             return point
         if key == "training_double":
-            return hit(
-                key, *_TRAINING_DOUBLE_BADGE_V2_ROI, threshold
-            )
+            for roi in _TRAINING_DOUBLE_BADGE_V2_ROIS:
+                point = hit(key, *roi, threshold)
+                if point is not None:
+                    return point
         return None
 
     return augmented
@@ -1372,6 +1406,24 @@ def _training_gate_title_matches(words, target, category):
         if not _TRAINING_GATE_DISTANCE_RE.fullmatch(word)
     )
     return title == (target, category)
+
+
+_TRAINING_WORLD_EXIT_PAGES = frozenset({
+    "world", "open_prompt", "gate_walk",
+})
+
+
+def _training_exit_counts_as_world(page):
+    """Treat the training entrance (with HUD) as returning to the world.
+
+    After a 资金筹集 result, ``退出历练`` returns to the dungeon gate with the
+    world HUD and ``F 开启历练`` still visible.  Upstream's recognizer reports
+    that frame as ``open_prompt``/``gate_walk`` rather than ``world``, so its
+    default exit check fails even though the result page was left and the
+    daily pipeline can continue from the HUD.  Do not accept unknown, menu or
+    reward pages here.
+    """
+    return page in _TRAINING_WORLD_EXIT_PAGES
 
 
 _TRAINING_REWARD_CONFIRM_REASON = "未确认目标指引或交互提示，停止移动"
@@ -1770,6 +1822,35 @@ def _install_cultivation_stamina_task():
         training_flow.make_hit = _make_hit_with_new_double_badge
         training_flow._sp_result_double_badge_v2_patch = True
 
+    # 2027-01-02: leaving the 资金筹集 result page returns to the dungeon gate
+    # with the world HUD and "F 开启历练" visible.  Upstream's post-exit
+    # reader reports that frame as open_prompt (or gate_walk), then its
+    # TrainingRunner refuses to count it as returned_home because it only
+    # accepts world.  The receipt was already verified; normalize only these
+    # verified exit views so the daily pipeline can continue from the HUD.
+    if not getattr(training_flow, "_sp_exit_entrance_patch", False):
+        _original_training_exit_result = training_flow.TrainingFlow.exit_result
+
+        def _exit_result_accepting_training_entrance(self, result):
+            end_view = _original_training_exit_result(self, result)
+            page = str(getattr(end_view, "page", "") or "")
+            if page == "world" or not _training_exit_counts_as_world(page):
+                return end_view
+            try:
+                self.task.log_info(
+                    "培养目标：退出结算后停在历练入口，已确认大世界 HUD（"
+                    + page + "），接受为返回世界。",
+                    notify=False,
+                )
+            except Exception:
+                pass
+            return replace(end_view, page="world")
+
+        training_flow.TrainingFlow.exit_result = (
+            _exit_result_accepting_training_entrance
+        )
+        training_flow._sp_exit_entrance_patch = True
+
     _install_training_gate_ocr_patch(training_flow)
 
     class SpCultivationStaminaTask(AutoTrainingTask):
@@ -1778,7 +1859,8 @@ def _install_cultivation_stamina_task():
             self.name = "按培养目标清体力"
             self.description = (
                 "从待办事项 → 历练 → 培养目标读取「培养还需获取资源」，"
-                "选择第一个可见的普通历练副本，再交给 AutoTrainingTask "
+                "选择第一个可见的普通历练副本；若没有普通来源则改为刷钱"
+                "（「资金筹集」，日常筹备），再交给 AutoTrainingTask "
                 "执行最高难度、战斗和核对领奖。只消费当前体力，不买体力；"
                 "不会进入采集区、大世界敌人或重案回顾。"
             )
@@ -1928,22 +2010,27 @@ def _install_cultivation_stamina_task():
 
         def run(self):
             self._open_target_page()
-            choice = self._read_choice()
-            if choice is None:
-                message = (
+            chosen = _cultivation_choice_or_money(
+                self._read_choice(), dungeon_to_category
+            )
+            if chosen is None:
+                raise RuntimeError(
                     "培养目标：已检查当前页及上下滚动位置，未发现普通历练来源，"
-                    "跳过清体力；"
+                    "且当前训练选项中没有「资金筹集」，无法按设置改为刷钱；"
                     "未进入副本、未消耗体力。"
                 )
-                self.info_set("Task Result", message)
-                self.log_warning(message, notify=False)
-                return True
-
-            dungeon, category, _ = choice
-            self.log_info(
-                "培养目标缺料：选择「" + dungeon + "」（" + category + "）。",
-                notify=False,
-            )
+            dungeon, category, money_fallback = chosen
+            if money_fallback:
+                self.log_info(
+                    "培养目标：已检查当前页及上下滚动位置，未发现普通历练来源，"
+                    "改为刷钱：选择「" + dungeon + "」（" + category + "）。",
+                    notify=False,
+                )
+            else:
+                self.log_info(
+                    "培养目标缺料：选择「" + dungeon + "」（" + category + "）。",
+                    notify=False,
+                )
             # AutoTrainingTask starts from the ordinary training catalogue.
             # Leave the 培养目标 sub-page on the chosen category so F2 reopens
             # a screen its existing list navigation recognises.
@@ -1955,8 +2042,11 @@ def _install_cultivation_stamina_task():
             self.click_box(category_box, after_sleep=1.2)
             self.sleep(0.8)
             if bool(self.config.get("Dry Run", False)):
+                prefix = "培养目标试运行"
+                if money_fallback:
+                    prefix += "（无普通来源，改为刷钱）"
                 message = (
-                    "培养目标试运行：选择「" + dungeon + "」（" + category
+                    prefix + "：选择「" + dungeon + "」（" + category
                     + "），未进入副本、未消耗体力。"
                 )
                 self.info_set("Task Result", message)
@@ -1984,9 +2074,12 @@ def _install_cultivation_stamina_task():
                 except Exception:
                     pass
             previous = str(self.info_get("Task Result") or "")
+            prefix = "培养目标清体力"
+            if money_fallback:
+                prefix += "（无普通来源，改为刷钱）"
             self.info_set(
                 "Task Result",
-                "培养目标清体力：" + dungeon + "（" + category + "）\n" + previous,
+                prefix + "：" + dungeon + "（" + category + "）\n" + previous,
             )
             return result
 
