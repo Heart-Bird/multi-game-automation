@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2027-01-02T17:55:00+08:00",
+  "updated_at": "2027-01-02T18:45:00+08:00",
   "game": {
     "id": "silver-palace",
     "name_zh": "白银之城",
@@ -227,6 +227,7 @@
         "flows": ["sp-daily"],
         "enabled_in_current_flow": true,
         "live_verified": true,
+        "battle_mode_management": "平台在 sp.target_training / AutoTrainingTask 运行前后调用隐藏节点 sp.battle_mode：前切简化模式、后切经典模式；恢复失败会把 completed 步骤降为 failed。2027-01-02 live：20270102-182154-12813b37（训练 0 场，前简化/后经典，completed）；20270102-182559-12cfd368（每日流程的 sp.target_training 同样 completed，随后 AutoDailyTask 在既有地产回执超时上 failed）。实际 2x 战斗中的切换尚未等到足够体力复测。AutoDailyTask 仅其 Run Auto Training 开启且非只读时同样包装。",
         "verified_scope": "dry-run 选本；低体力安全跳过；2026-12-21 09:13 完整每日流程内连续 3 场 1x、90 体力、回执全部核验并回到世界 HUD；2026-12-29 09:22–09:30 每日流程内通过双向滚动选中护卫的刚韧（手法积累），3 场 2x、实扣 180、回执全部核验、回到世界 HUD；2026-12-30 22:13–22:20 每日流程内选「凶手的执意（手法积累）」，3 场 2x、实扣 180、verified=3、回执全部核验、回世界 HUD（run 20261230-221356-e8efc44b）；2027-01-02 无普通来源时会改选资金筹集（日常筹备）继续刷钱而不是跳过：20270102-165909-cb33da01 实跑触发并进入该副本，实际领取 2x；20270102-172433-86e6934a 实跑核验 `receipt verified: 1 run(s), 60 stamina (2x)`（65→5）；20270102-174529-7d0fe3e2 全流程 completed（当轮体力不足 0 场）",
         "stability_note_2027_01_02": "资金筹集 2x 结果页的双倍徽章位于 x=747/894，旧的 599 单槽漏判；已对 599/747/894 逐槽探测并在 20270102-172433-86e6934a live 核验 1 场/60。该副本退出后停在带 HUD 的「F 开启历练」入口（识别为 open_prompt），TrainingRunner 只认 world 会误报 partial；worker 已包装 TrainingFlow.exit_result，仅把退出后的 open_prompt/gate_walk 归一化为 world，真实帧和 venv 模拟通过，尚待实跑复核。20270102-170949-71cbafa1 战斗结束后未到领奖页、120 步搜索失败，但未扣体力、不计回执，原因尚未确认",
         "stability_note": "2026-12-21 09:07 首轮在战后奖励倍率页等待 10 秒识别失败（0 消耗）；09:13 未改逻辑重跑通过。失败时会保存 %TEMP%\\mga_sp_training_failure.png，若复现再查。",
@@ -352,7 +353,8 @@
         "engine": "Els00Qan/ok-sp upstream main b12f98d (v0.2.28 changelog, no release yet) standalone in .tools/Els-OK-SP; separate Python/runtime, not OK-SPA v0.15.8",
         "live_verified": true,
         "live_status": "full_clear_from_5_of_12",
-        "live_note": "2026-12-27 17:29:12-17:49:30 run 20261227-172912-fe04ae71: starting at 5/12, cleared the rest unattended to 12/12, boss, 退房, returned to 大世界; sp.hotel completed, no 住宿激励 claim. Separately sp.close completed (run 20261227-174946-c82a51c0). Early progress to 5/12 required manual nudges during debugging; a fresh clean 1/12→12/12 unattended regression has not yet been run."
+        "live_note": "2026-12-27 17:29:12-17:49:30 run 20261227-172912-fe04ae71: starting at 5/12, cleared the rest unattended to 12/12, boss, 退房, returned to 大世界; sp.hotel completed, no 住宿激励 claim. Separately sp.close completed (run 20261227-174946-c82a51c0). Early progress to 5/12 required manual nudges during debugging; a fresh clean 1/12→12/12 unattended regression has not yet been run.",
+        "battle_mode_restore": "Els 工具从大世界启动时核对并启用简化模式；平台在 sp.hotel 结束后调用 sp.battle_mode 切回经典模式（失败/超时也会尝试），恢复失败会让 completed 步骤 failed。2027-01-02 由单节点模式任务实跑与包装单测覆盖；改动后未重跑完整旅馆局。"
       },
       "details": [
         "2026-12-27 已接入平台：新节点 sp.hotel + 新 Flow sp-hotel；Flow 不自带 sp.start，须游戏已打开",
@@ -520,13 +522,13 @@
     "docs": "docs/vision-fallback.md"
   },
   "automation_files": [
-    {"path": "scripts/sp_ok_worker.py", "role": "无头任务包装器；SpStartTask 登录/更新提示/小月卡奖励/主界面/红藤入口；SpCultivationStaminaTask 读培养目标并交给 AutoTrainingTask；红藤、地产、历练与侦探行令延迟结算的版本化兼容补丁"},
+    {"path": "scripts/sp_ok_worker.py", "role": "无头任务包装器；SpStartTask 登录/更新提示/小月卡奖励/主界面/红藤入口；SpCultivationStaminaTask 读培养目标并交给 AutoTrainingTask；sp.battle_mode/SpBattleModeTask 切简化/经典操作模式；红藤、地产、历练与侦探行令延迟结算的版本化兼容补丁"},
     {"path": "scripts/sp_quick_launch.py", "role": "子会话内快速启动助手；只认当前会话进程，保持握手共享内存存活"},
     {"path": "scripts/sp_quick_launch_legacy.py", "role": "v0.15.1 直接启动握手实现；v0.15.8 官方启动器 UI 路径不适合子会话，故固定使用此实现"},
     {"path": "scripts/sp_session.py", "role": "当前子会话的白银之城进程/窗口辅助"},
     {"path": "scripts/run_flow.py", "role": "旧命令行 Flow 入口；平台运行时由 backend flow_runner_worker 执行"},
     {"path": "backend/app/services/catalog_service.py", "role": "平台节点与 sp.* 旧别名映射；注册 sp.target_training 自定义节点"},
-    {"path": "backend/app/services/flow_runner_worker.py", "role": "Flow 执行器（retry / finally / run_dir 日志）"},
+    {"path": "backend/app/services/flow_runner_worker.py", "role": "Flow 执行器（retry / finally / run_dir 日志；训练与旅馆的隐藏战斗操作模式前后切换与恢复失败处理）"},
     {"path": "backend/app/services/twin_controller.py", "role": "子会话 RDP host、代理和 flow 生命周期"},
     {"path": ".tools/OK-SPA/working", "role": "本机 OK-SPA v0.15.8 上游源码和文档（未纳入 git，工具更新会覆盖）"},
     {"path": "scripts/sp_vision_fallback.py", "role": "失败截图本地视觉兜底：提示词、JSON 校验/脱敏、超时子进程、可选 Ollama 后端；只读诊断，不控制输入"},
@@ -562,7 +564,9 @@
     "2026-12-30 每日流程训练领奖导航：21:47 run 在结算页「再来一次」第 2 场后 3 秒确认窗口超时报「未确认目标指引或交互提示，停止移动」（视觉截图实际为可识别世界 HUD）→ 领奖确认窗口延长到 10 秒；22:00 定时 run 在 -568px 形成「左转 200/反向 200」每秒循环 → 移除 12-28 反向补丁，换成 OK-SPA main 的右扫保护（scan 中遇左侧 reward_left* 继续向右 1800px 扫描）；22:07 run 在 18 步后仍距真奖励标记 15m、报「接近目标未完成，未继续移动」（verified=0、0 消耗）→ 领奖导航追加最多 3 轮×18 步预算，仅在新鲜帧仍为 reward_walk 时。22:13 手动 run 20261230-221356-e8efc44b 全流程 completed（3 场 2x、实扣 180、verified=3、AutoDailyTask completed）；右扫保护触发 3 次，10 秒窗口和追加走路预算未触发（后者仅离线单测）",
     "2027-01-01 红藤卡牌在 WGC GPU readback 超时（windows_graphics: Native WGC session failed ... Retrying in 0.5s）时，ForegroundSession.screen() 因 next_frame() 返回 None 立即抛「未捕获到游戏画面，已停止」，消息含「停止」被 CardGameRunner 当终止词，一次瞬时取帧失败结束整局（run 20270101-095659-d0868f64；失败后视觉兜底 0.95 仍为 battle）。worker 现包装 CardSession.screen()：仅该精确错误最多重试 18 秒（0.25 秒间隔、不发输入），其它错误/停止条件不变；离线单测与真实 CardSession venv 集成通过，live 补丁后 run 20270101-110701-b20782fe 从 2/12 推进到 9/12，重试分支尚未在实跑触发",
     "2027-01-01 红藤卡牌：弃牌成功后按钮变为禁用 弃牌(0)，全屏 OCR 漏掉该行，pilot.settle_action 永远等不到 disc=0（日志 弃牌仍在等待结果 超过 60 秒；按钮区定向 OCR 可读 弃牌(0) 0.915）。worker 现包装 CardSession.ocr()：仅 1920x1080 战斗帧且 弃牌/出牌 计数缺失时补读按钮条 (450,630,1500,760) 并还原坐标；不发输入、不放宽 settle_action。live run 20270101-112139-75c6b136 从 9/12 续局并在 11:24:35/11:24:52 补读后继续出牌，第 9/12 回合失败后正确重新挑战开新局 1/12→2/12，11:26:49 人工停止 cancelled、sp.close completed",
-    "2027-01-02 无普通历练来源时会改选「资金筹集」（日常筹备）继续刷钱而不是跳过；2x 结果页需逐槽探测 599/747/894 三处徽章，已 live 核验 1 场/60。该副本退出结算后会停在带 HUD 的「F 开启历练」入口（识别为 open_prompt），TrainingRunner 只认 world 会在领奖已核验后误报 partial；worker 已包装 TrainingFlow.exit_result，将退出后的 open_prompt/gate_walk 归一化为 world，真实帧+venv 模拟通过，尚待实跑复核。20270102-170949-71cbafa1 战斗结束后未到领奖页并 120 步搜索失败，但未扣体力"
+    "2027-01-02 无普通历练来源时会改选「资金筹集」（日常筹备）继续刷钱而不是跳过；2x 结果页需逐槽探测 599/747/894 三处徽章，已 live 核验 1 场/60。该副本退出结算后会停在带 HUD 的「F 开启历练」入口（识别为 open_prompt），TrainingRunner 只认 world 会在领奖已核验后误报 partial；worker 已包装 TrainingFlow.exit_result，将退出后的 open_prompt/gate_walk 归一化为 world，真实帧+venv 模拟通过，尚待实跑复核。20270102-170949-71cbafa1 战斗结束后未到领奖页并 120 步搜索失败，但未扣体力",
+    "2027-01-02 战斗模式自动切换只在可退出的界面完成（世界、主菜单、设置、待办事项→历练）；若在战斗中强杀、代理断线或用户停止，收尾可能无法切回经典并会写入步骤错误。设置页本机 twin 的 Esc 未关闭，使用右上 X；不要删掉该关闭路径。实际 2x 战斗中的切换和完整旅馆局在本轮体力不足/时间不足下未复测",
+    "2027-01-02 18:25 完整每日模式回归：sp.target_training（前简化/后经典）completed，但 AutoDailyTask 在既有城市地产回执超时后 failed、随后漫游打不开，sp.close completed；模式已切回经典，整条流程未全绿，未发现地产失败与模式切换的因果证据"
   ],
   "external_research": [
     {
@@ -641,6 +645,18 @@
       "verification": "2026-12-21 09:13 全流程 20261221-091319-97fb1e47 completed：AutoDailyTask 地产实领并返回；sp.target_training 选实战锻炼（日常筹备），3 场 1x、90 体力、回执全部核验、返回世界 HUD；sp.close completed。早前 dry-run、低体力跳过、首轮奖励倍率页失败均已记录。2027-01-02 无普通来源时改选资金筹集：20270102-172433-86e6934a live 核验 2x 回执 1 场/60；20270102-174529-7d0fe3e2 全流程 completed（低体力 0 场）。"
     }
   ],
+  "battle_mode_management": {
+    "requirement": "用户 2027-01-02 要求：所有会使用游戏简化战斗的脚本，进入时切到简化模式，退出时切回经典模式，避免用户接手时仍是简化模式。",
+    "implementation": "backend/app/services/flow_runner_worker.py 的 SpSessionRuntime.run_step 隐藏包装；scripts/sp_ok_worker.py 的 sp.battle_mode / SpBattleModeTask 执行 设置→战斗→操作模式。",
+    "scope": {
+      "around": ["sp.target_training", "AutoTrainingTask", "AutoDailyTask（仅 Run Auto Training=true 且非只读；当前保存为 false）"],
+      "after": ["sp.hotel"],
+      "not_applicable": ["sp.cardgame：红藤卡牌不使用简化/经典战斗", "sp.coffee、sp.estate、sp.daily 的非战斗步骤"]
+    },
+    "ui_path_1920x1080": "世界或待办事项→历练面板 Esc → 主菜单齿轮(1562,327) → 设置战斗标签(1212,64) → 操作模式下拉（经典/简化）→ 右上 X(1846,62) 关闭设置 → Esc 回世界。本机 twin 的 Esc 未关闭设置页，X 可稳定关闭；训练 0 场可能停在待办事项→历练，先 Esc 回主菜单。",
+    "failure_policy": "训练前无法确认简化模式则不进入训练；任务结束后恢复经典，恢复失败会把 completed 步骤降为 failed；用户停止时收尾使用独立 stop 标志尽量恢复；隐藏模式步骤失败不走 180 秒本地视觉兜底。",
+    "verification": "单节点 sp.battle_mode：20270102-181027-4446cb35 切简化、20270102-181234-d850daf6 切经典；训练包装：20270102-182154-12813b37 completed（0 场训练，前简化/后经典）；完整每日 20270102-182559-12cfd368 的 sp.target_training 也 completed 并切回经典，随后 AutoDailyTask 在既有地产回执超时 failed，sp.close completed。实际 2x 战斗和完整旅馆局未在改动后复测。"
+  },
   "local_evidence_runs": [
     {"run_id": "20261220-194301-79cf44c1", "outcome": "城市地产实领成功并返回，后续 pass/plan 失败，促成关闭它们"},
     {"run_id": "20261220-194659-ee0bc132", "outcome": "稳定每日流程 completed"},
@@ -706,6 +722,12 @@
     {"run_id": "20270102-165909-cb33da01", "outcome": "手动 sp-daily failed（16:59:09–17:09:24）：sp.start completed；培养目标无普通来源时按新规则于 17:01:45 选择资金筹集（日常筹备）并实际进入（120/240，计划 1 场 2x/60）；17:05:52/17:05:55 点倍率与领取，17:06:10 失败截图已是领取后的双倍结果页。平台 failed 因旧 training_double 只探 599 槽、漏掉 x=747/894 徽章，报 Training settlement was not confirmed；sp.close completed、AutoDailyTask skipped。下一轮读到体力 62，证实本轮实扣 60；对应三槽修复后用真实帧回放，第二槽命中 0.886"},
     {"run_id": "20270102-170949-71cbafa1", "outcome": "手动 sp-daily failed（17:09:49–17:23:28）：sp.start completed；17:13:09 再次触发兜底，17:13:16 以 62/240、计划 1 场 2x/60 进入资金筹集；17:16:23 后战斗结束但没有到达领奖页，17:17:03–17:20:02 向右搜索 120 步失败（未找到领奖标记或交互提示）。下一轮读到体力 65，表明本轮未扣、不计领奖回执，失败原因尚未确认；sp.close completed、AutoDailyTask skipped"},
     {"run_id": "20270102-172433-86e6934a", "outcome": "手动 sp-daily failed partial（17:24:33–17:33:46）：sp.start completed；17:28:17 触发兜底，17:28:23 以 65/240、计划 1 场 2x/60 选资金筹集；17:30:13 记录 receipt verified: 1 run(s), 60 stamina (2x)（65→5），是三槽修复后的 live 核验；17:30:13 点击退出历练后停在带 H 的世界 HUD 与 F 开启历练入口，旧判定按 open_prompt 拒绝 world 而 partial（领奖已核验）；sp.close completed、AutoDailyTask skipped。退出入口兼容随后加入，尚待实跑复测"},
-    {"run_id": "20270102-174529-7d0fe3e2", "outcome": "手动 sp-daily completed（17:45:29–17:51:42）：sp.start completed；17:49:27 再次触发兜底选择资金筹集，当前体力不足以支付一场 2x，0 场/0 消耗 completed；AutoDailyTask completed（城市地产实领并返回、城中漫游、侦探行令）；sp.close completed。该轮验证兜底后能继续日常与收尾，未覆盖 2x 回执/退出分支"}
+    {"run_id": "20270102-174529-7d0fe3e2", "outcome": "手动 sp-daily completed（17:45:29–17:51:42）：sp.start completed；17:49:27 再次触发兜底选择资金筹集，当前体力不足以支付一场 2x，0 场/0 消耗 completed；AutoDailyTask completed（城市地产实领并返回、城中漫游、侦探行令）；sp.close completed。该轮验证兜底后能继续日常与收尾，未覆盖 2x 回执/退出分支"},
+    {"run_id": "20270102-180914-919ec501", "outcome": "单节点 sp.battle_mode（经典）18:09:14–18:10:01 completed；当时已是经典模式，验证设置页打开/识别/关闭及回世界路径"},
+    {"run_id": "20270102-181027-4446cb35", "outcome": "单节点 sp.battle_mode（简化）18:10:27–18:11:55 completed；实际从经典切到简化，确认并退出设置回世界"},
+    {"run_id": "20270102-181234-d850daf6", "outcome": "单节点 sp.battle_mode（经典）18:12:34–18:13:43 completed；实际从简化切回经典，确认并退出设置回世界"},
+    {"run_id": "20270102-181400-6471ca4d", "outcome": "训练模式包装首次验证 failed（18:14:00–18:18:38）：训练前简化步骤 completed；sp.target_training 0 场后停在待办事项→历练，收尾把该页当未知页、35s 后失败，失败后本地视觉诊断持续 180s，隐藏步骤 90s 超时，游戏留在简化。随后修复：识别训练面板并 Esc 回主菜单、SpBattleModeTask 不跑视觉兜底、超时改 150s"},
+    {"run_id": "20270102-182154-12813b37", "outcome": "训练模式包装 completed（18:21:54–18:25:05）：训练前简化 18:22:26 completed；sp.target_training 18:22:27–18:24:09 completed（无普通来源→资金筹集，0 场/0 消耗）；收尾从训练列表 Esc 回菜单、进设置切经典 18:25:04 completed；步骤详情含 战斗操作模式：已切回经典模式"},
+    {"run_id": "20270102-182559-12cfd368", "outcome": "完整每日模式回归 failed（18:25:59–18:35:20）：sp.start completed；sp.target_training 完成前后简化/经典切换并 completed（0 场，模式切回经典）；AutoDailyTask 在既有城市地产回执超时后 failed（随后漫游打不开）；sp.close completed。模式切换本身通过，整条流程未全绿；地产失败未发现与模式切换的因果证据"}
   ]
 }

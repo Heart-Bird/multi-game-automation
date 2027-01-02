@@ -133,6 +133,95 @@ def _cultivation_choice_or_money(choice, dungeon_to_category):
     return fallback[0], fallback[1], True
 
 
+_BATTLE_MODE_ALIASES = {
+    "简化模式": "简化模式",
+    "简化": "简化模式",
+    "simple": "简化模式",
+    "simplified": "简化模式",
+    "经典模式": "经典模式",
+    "经典": "经典模式",
+    "classic": "经典模式",
+}
+_BATTLE_MODE_OPTIONS = ("简化模式", "经典模式")
+_BATTLE_MODE_PAGE_MENU = "menu"
+_BATTLE_MODE_PAGE_SETTINGS = "settings"
+_BATTLE_MODE_PAGE_COMBAT = "combat_settings"
+_BATTLE_MODE_PAGE_WORLD = "world"
+_BATTLE_MODE_PAGE_TRAINING = "training_panel"
+
+
+def _compact_ocr_name(value):
+    return "".join(str(value or "").split())
+
+
+def _battle_mode_label(value):
+    key = _compact_ocr_name(value)
+    return _BATTLE_MODE_ALIASES.get(key) or _BATTLE_MODE_ALIASES.get(key.lower())
+
+
+def _battle_mode_page_kind(names):
+    """Classify the small set of pages needed to change 操作模式."""
+    compact = [_compact_ocr_name(name) for name in names or ()]
+    if any("操作模式" in name for name in compact):
+        return _BATTLE_MODE_PAGE_COMBAT
+    if any("城中大事" in name for name in compact) and any(
+        ("待办事项" in name or "脱离卡死" in name) for name in compact
+    ):
+        return _BATTLE_MODE_PAGE_MENU
+    if any("待办事项" in name for name in compact) and any(
+        ("历练" in name or "城中漫游" in name or "培养还需获取资源" in name)
+        for name in compact
+    ):
+        return _BATTLE_MODE_PAGE_TRAINING
+    if any("设置" in name for name in compact) and any(
+        token in name
+        for name in compact
+        for token in ("图像", "战斗", "操作模式", "辅助化解", "进攻辅助")
+    ):
+        return _BATTLE_MODE_PAGE_SETTINGS
+    if "H" in compact or any("功能轮盘" in name for name in compact):
+        return _BATTLE_MODE_PAGE_WORLD
+    return "unknown"
+
+
+def _ocr_box_center(box):
+    return (
+        float(getattr(box, "x", 0) or 0)
+        + float(getattr(box, "width", 0) or 0) / 2.0,
+        float(getattr(box, "y", 0) or 0)
+        + float(getattr(box, "height", 0) or 0) / 2.0,
+    )
+
+
+def _battle_mode_row_y(pairs):
+    for name, box in pairs or ():
+        if name == "操作模式":
+            return _ocr_box_center(box)[1]
+    return None
+
+
+def _battle_mode_row_value(pairs, row_y):
+    labels = set()
+    for name, box in pairs or ():
+        if name not in _BATTLE_MODE_OPTIONS:
+            continue
+        x, y = _ocr_box_center(box)
+        if x >= 1150.0 and abs(y - row_y) <= 55.0:
+            labels.add(name)
+    return next(iter(labels)) if len(labels) == 1 else None
+
+
+def _battle_mode_options_below(pairs, row_y):
+    options = {}
+    for name, box in pairs or ():
+        if name not in _BATTLE_MODE_OPTIONS:
+            continue
+        x, y = _ocr_box_center(box)
+        if x >= 1150.0 and row_y + 40.0 <= y <= row_y + 260.0:
+            options[name] = box
+    return options
+
+
 def _assist_prompt_confirm_box(boxes):
     """Return the unique 确认 button of the game's 辅助化解 consent dialog."""
     rows = []
@@ -1534,6 +1623,195 @@ def _install_training_gate_ocr_patch(training_flow):
     training_flow._sp_gate_distance_ocr_patch = True
 
 
+def _install_battle_mode_task():
+    """Switch the game's combat operation mode through its settings UI."""
+    from ok.task.exceptions import TaskDisabledException
+    from src.game_focus import focus_game_window
+    from src.tasks.MyBaseTask import MyBaseTask
+
+    _MENU_GEAR = (1562, 327)
+    _COMBAT_TAB = (1212, 64)
+    _SETTINGS_CLOSE = (1846, 62)
+    _MODE_FIELD_X = 1600
+
+    class SpBattleModeTask(MyBaseTask):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.name = "切换战斗操作模式"
+            self.description = (
+                "进入游戏「设置 → 战斗」，核对并切换「操作模式」，再关闭设置回到"
+                "大世界。用于战斗脚本进入前启用简化模式、退出后恢复经典模式；"
+                "不修改辅助化解、进攻辅助等其它设置。"
+            )
+            self.default_config.update({"Battle Mode": "经典模式"})
+            self.config_description["Battle Mode"] = (
+                "目标操作模式：简化模式或经典模式。"
+            )
+
+        def _pairs(self):
+            if self.exit_is_set():
+                raise TaskDisabledException()
+            try:
+                self.next_frame()
+            except TaskDisabledException:
+                raise
+            except Exception:
+                pass
+            try:
+                boxes = self.ocr(threshold=0.45) or []
+            except TaskDisabledException:
+                raise
+            except Exception:
+                boxes = []
+            pairs = []
+            for box in boxes:
+                name = _compact_ocr_name(getattr(box, "name", ""))
+                if name:
+                    pairs.append((name, box))
+            return pairs
+
+        def _open_combat_settings(self):
+            deadline = time.monotonic() + 35.0
+            while time.monotonic() < deadline:
+                pairs = self._pairs()
+                kind = _battle_mode_page_kind([name for name, _ in pairs])
+                if kind == _BATTLE_MODE_PAGE_COMBAT:
+                    return pairs
+                if kind == _BATTLE_MODE_PAGE_MENU:
+                    self.click(*_MENU_GEAR)
+                    self.sleep(1.4)
+                    continue
+                if kind == _BATTLE_MODE_PAGE_WORLD:
+                    self.send_key("esc", after_sleep=1.2)
+                    continue
+                if kind == _BATTLE_MODE_PAGE_TRAINING:
+                    # Training can end on its category/card panel (for
+                    # example with no affordable run).  Esc leaves that
+                    # panel to the main menu, from which settings are safe.
+                    self.send_key("esc", after_sleep=1.2)
+                    continue
+                if kind == _BATTLE_MODE_PAGE_SETTINGS:
+                    # The combat tab is stable at this 16:9 client layout.
+                    # Fall back to cycling tabs if a client update moves it.
+                    self.click(*_COMBAT_TAB)
+                    self.sleep(1.1)
+                    pairs = self._pairs()
+                    if _battle_mode_page_kind(
+                            [name for name, _ in pairs]) == _BATTLE_MODE_PAGE_COMBAT:
+                        return pairs
+                    for _ in range(14):
+                        self.send_key("e", after_sleep=0.9)
+                        pairs = self._pairs()
+                        if _battle_mode_page_kind(
+                                [name for name, _ in pairs]) == _BATTLE_MODE_PAGE_COMBAT:
+                            return pairs
+                    break
+                self.sleep(0.7)
+            raise RuntimeError(
+                "战斗操作模式：未能打开游戏「设置 → 战斗」中的操作模式页面；"
+                "未盲点或修改辅助设置。"
+            )
+
+        def _set_mode(self, pairs, mode):
+            for attempt in range(3):
+                row_y = _battle_mode_row_y(pairs)
+                if row_y is None:
+                    self.sleep(0.6)
+                    pairs = self._pairs()
+                    continue
+                current = _battle_mode_row_value(pairs, row_y)
+                if current == mode:
+                    return
+                self.click(_MODE_FIELD_X, int(round(row_y)))
+                self.sleep(0.55)
+                after = self._pairs()
+                options = _battle_mode_options_below(after, row_y)
+                if set(options) != set(_BATTLE_MODE_OPTIONS):
+                    # Only click an option after both labels are visible below
+                    # the row; otherwise a missed dropdown could hit another
+                    # setting's control.
+                    self.send_key("esc", after_sleep=0.5)
+                    pairs = self._pairs()
+                    continue
+                self.click_box(options[mode])
+                self.sleep(0.9)
+                pairs = self._pairs()
+                row_y = _battle_mode_row_y(pairs)
+                current = (
+                    _battle_mode_row_value(pairs, row_y)
+                    if row_y is not None else None
+                )
+                if current == mode:
+                    return
+            raise RuntimeError(
+                "战斗操作模式：未能确认切换为「" + mode + "」；"
+                "请检查游戏设置页后重试。"
+            )
+
+        def _return_to_world(self, *, best_effort=False, from_settings=False):
+            if from_settings:
+                # We just changed the mode from this settings page.  Close it
+                # directly instead of waiting for another full-page OCR to
+                # classify a frame that is already known to be the settings.
+                self.click(*_SETTINGS_CLOSE)
+                self.sleep(1.0)
+            deadline = time.monotonic() + 25.0
+            while time.monotonic() < deadline:
+                pairs = self._pairs()
+                kind = _battle_mode_page_kind([name for name, _ in pairs])
+                if kind == _BATTLE_MODE_PAGE_WORLD:
+                    return True
+                if kind in (_BATTLE_MODE_PAGE_COMBAT, _BATTLE_MODE_PAGE_SETTINGS):
+                    self.click(*_SETTINGS_CLOSE)
+                    self.sleep(0.9)
+                    continue
+                if kind == _BATTLE_MODE_PAGE_MENU:
+                    self.send_key("esc", after_sleep=1.0)
+                    continue
+                if best_effort:
+                    self.sleep(0.6)
+                    continue
+                self.sleep(0.6)
+            return False
+
+        def run(self):
+            mode = _battle_mode_label(self.config.get("Battle Mode"))
+            if mode is None:
+                raise RuntimeError(
+                    "战斗操作模式：Battle Mode 只能是简化模式或经典模式。"
+                )
+            try:
+                focus_game_window()
+            except Exception:
+                pass
+            self.sleep(0.4)
+            try:
+                pairs = self._open_combat_settings()
+                self._set_mode(pairs, mode)
+                if not self._return_to_world(from_settings=True):
+                    raise RuntimeError(
+                        "战斗操作模式：设置已处理，但未能确认退出设置并回到大世界。"
+                    )
+            except TaskDisabledException:
+                raise
+            except Exception:
+                try:
+                    self._return_to_world(best_effort=True)
+                except Exception:
+                    pass
+                raise
+            message = (
+                "战斗操作模式已确认：" + mode + "；已退出设置并返回大世界。"
+            )
+            self.info_set("Task Result", message)
+            self.log_info(message, notify=False)
+            return True
+
+    SpBattleModeTask.__module__ = "__main__"
+    globals()["SpBattleModeTask"] = SpBattleModeTask
+    return SpBattleModeTask
+
+
 def _install_cultivation_stamina_task():
     """Register a task that uses the in-game 培养目标 shortfall screen.
 
@@ -2098,6 +2376,11 @@ def _maybe_record_vision_failure(
     or a receipt.  Every failure here is swallowed so the original task
     outcome and detail remain intact.
     """
+    if str(task_key) == "SpBattleModeTask":
+        # This helper is a short settings-only step used before/after combat.
+        # Its plain OCR error is actionable; a 180 s local-VLM diagnosis only
+        # delays the cleanup and can push the hidden step past its timeout.
+        return detail
     try:
         if stop_path is not None and stop_path.is_file():
             return detail
@@ -2173,6 +2456,8 @@ def main() -> int:
 
     if task_key == "sp.start":
         target_key = "SpStartTask"
+    elif task_key == "sp.battle_mode":
+        target_key = "SpBattleModeTask"
     elif task_key == "sp.target_training":
         target_key = "SpCultivationStaminaTask"
     else:
@@ -2189,6 +2474,8 @@ def main() -> int:
 
         if target_key == "SpStartTask":
             _install_start_task()
+        elif target_key == "SpBattleModeTask":
+            _install_battle_mode_task()
         elif target_key == "SpCultivationStaminaTask":
             _install_cultivation_stamina_task()
         elif target_key == "AutoCardGameTask":
@@ -2213,6 +2500,8 @@ def main() -> int:
         onetime_tasks = list(config.get("onetime_tasks", []))
         if target_key == "SpStartTask":
             onetime_tasks.append(["__main__", "SpStartTask"])
+        elif target_key == "SpBattleModeTask":
+            onetime_tasks.append(["__main__", "SpBattleModeTask"])
         elif target_key == "SpCultivationStaminaTask":
             onetime_tasks.append(["__main__", "SpCultivationStaminaTask"])
         settings["onetime_tasks"] = onetime_tasks

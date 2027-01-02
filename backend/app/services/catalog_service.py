@@ -368,7 +368,7 @@ def _sp_extra_nodes() -> list[dict[str, Any]]:
             "task_key": "sp.target_training",
             "class_name": "SpCultivationStaminaTask",
             "title": "按培养目标清体力",
-            "description": "Esc → 待办事项 → 历练 → 培养目标，读取「培养还需获取资源」，选择首个可见的普通历练副本，再交给 AutoTrainingTask 自动进入、战斗并核对领奖。默认直到体力不足，1x；不买体力、不进采集区或周本。",
+            "description": "Esc → 待办事项 → 历练 → 培养目标，读取「培养还需获取资源」，选择首个可见的普通历练副本（没有普通来源时改选日常筹备·资金筹集）；平台在节点运行前后自动切到简化/经典战斗模式，再交给 AutoTrainingTask 进入、战斗并核对领奖。默认直到体力不足，1x；不买体力、不进采集区或周本。",
             "category": "custom",
             "config_file": None,
             "default_config": training_defaults,
@@ -421,7 +421,7 @@ def _sp_extra_nodes() -> list[dict[str, Any]]:
                 "需先有已打开的白银之城游戏（本节点不启动游戏，可从大世界/大厅/层级页/房间内接手）。"
                 "调用独立的 Els00Qan/ok-sp 旅馆自动化：自动靠近沙漏开战、按阵容与增益选卡、自动过门、"
                 "通关后退房返回大世界。默认辉煌岁月层级、沿用当前难度和已有配队；"
-                "住宿激励默认关闭，不消耗体力。"
+                "住宿激励默认关闭，不消耗体力。节点结束后平台会自动切回经典战斗模式。"
             ),
             "category": "custom",
             "config_file": None,

@@ -46,6 +46,43 @@ PETIT_WORKER = SCRIPTS_DIR / "petit_maa_worker.py"
 STATUSES = {"completed", "skipped", "failed", "unconfirmed", "cancelled"}
 INCOMPLETE = {"failed", "unconfirmed", "cancelled"}
 
+# These OK-SPA tasks fight through the game's simplified combat mode.  A
+# platform wrapper (not upstream code, which leaves the setting persisted)
+# makes sure they enter simplified mode and restore classic mode afterwards.
+SIMPLIFIED_BATTLE_AROUND_TASKS = frozenset({
+    "sp.target_training",
+    "AutoTrainingTask",
+})
+SIMPLIFIED_BATTLE_AFTER_TASKS = frozenset({"sp.hotel"})
+
+
+def simplified_battle_scope(task: str) -> str:
+    """Return ``around``, ``after`` or ``''`` for a platform task key."""
+    if task in SIMPLIFIED_BATTLE_AROUND_TASKS:
+        return "around"
+    if task in SIMPLIFIED_BATTLE_AFTER_TASKS:
+        return "after"
+    return ""
+
+
+def _auto_daily_training_enabled(step: dict[str, Any], *, config_path: Path | None = None) -> bool:
+    """Whether an AutoDailyTask run will include its optional training group."""
+    overrides = step.get("config_overrides") or {}
+    path = config_path or (OK_SPA_WORKING / "configs" / "AutoDailyTask.json")
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        saved = {}
+    if not isinstance(saved, dict):
+        saved = {}
+
+    def flag(key: str, default: bool) -> bool:
+        if key in overrides:
+            return overrides[key] is True
+        return saved.get(key, default) is True
+
+    return flag("Run Auto Training", False) and not flag("Read Only (No Claim)", True)
+
 
 def emit(event_type: str, **payload: Any) -> None:
     print(json.dumps({"event": event_type, **payload}, ensure_ascii=False), flush=True)
@@ -434,6 +471,58 @@ class SpSessionRuntime:
             return True
         return False
 
+    def _battle_mode(self, mode: str, prefix: Path, stop_flag: Path):
+        """Run the hidden OK-SPA worker that changes the game's 操作模式."""
+        step = {
+            "tool": "ok-spa",
+            "task": "sp.battle_mode",
+            "title": f"切换战斗操作模式：{mode}",
+            "timeout_sec": 150,
+            "config_overrides": {"Battle Mode": mode},
+        }
+        suffix = "simple" if mode == "简化模式" else "classic"
+        mode_prefix = prefix.with_name(prefix.name + "-battle-" + suffix)
+        return self._run_worker("sp.battle_mode", step, mode_prefix, stop_flag)
+
+    def _restore_classic_mode(self, prefix: Path):
+        """Best-effort classic restore that survives a user stop flag.
+
+        The user's stop request must cancel the combat worker, but it should
+        not cancel this cleanup: leaving the game simplified is the exact
+        state this wrapper is meant to prevent.
+        """
+        try:
+            game = self.find_game()
+        except RuntimeError:
+            game = None
+        if game is None:
+            return "skipped", "游戏未运行，无法复核或切回经典模式。"
+        cleanup_stop = prefix.with_name(
+            prefix.name + "-battle-classic-release.stop"
+        )
+        try:
+            cleanup_stop.unlink()
+        except FileNotFoundError:
+            pass
+        return self._battle_mode("经典模式", prefix, cleanup_stop)
+
+    @staticmethod
+    def _finish_battle_mode(
+        status: str, detail: str, restore: tuple[str, str],
+    ) -> tuple[str, str]:
+        restore_status, restore_detail = restore
+        text = str(detail or "").rstrip()
+        if restore_status == "completed":
+            return status, (
+                text + "\n战斗操作模式：已切回经典模式。"
+            ).strip()
+        failure = "战斗操作模式：恢复经典模式失败（" + (
+            str(restore_detail or restore_status)
+        ) + "）。"
+        if status == "completed":
+            status = "failed"
+        return status, (text + "\n" + failure).strip()
+
     def find_game(self):
         from sp_session import find_game_process
 
@@ -489,7 +578,9 @@ class SpSessionRuntime:
                 return "failed", "分身中的白银之城未启动，请先运行「打开白银之城」。"
             from app.adapters.sp_hotel import run_hotel
 
-            return run_hotel(step, prefix, stop_flag, self.settings)
+            status, detail = run_hotel(step, prefix, stop_flag, self.settings)
+            restore = self._restore_classic_mode(prefix)
+            return self._finish_battle_mode(status, detail, restore)
         if not OK_SPA_PYTHON.is_file() or not (OK_SPA_WORKING / "main.py").is_file():
             return "failed", f"找不到源码版 OK-SPA：{OK_SPA_WORKING}"
         if self._worker_running():
@@ -502,6 +593,22 @@ class SpSessionRuntime:
             fresh = state == "fresh"
         elif self.find_game() is None:
             return "failed", "分身中的白银之城未启动，请先运行「打开白银之城」。"
+        scope = simplified_battle_scope(task)
+        if task in ("AutoDailyTask", "sp.daily") and _auto_daily_training_enabled(step):
+            scope = "around"
+        if scope == "around":
+            pre_status, pre_detail = self._battle_mode(
+                "简化模式", prefix, stop_flag,
+            )
+            if pre_status != "completed":
+                return pre_status, "切换简化模式失败：" + pre_detail
+            try:
+                status, detail = self._run_worker(
+                    task, step, prefix, stop_flag, fresh,
+                )
+            finally:
+                restore = self._restore_classic_mode(prefix)
+            return self._finish_battle_mode(status, detail, restore)
         return self._run_worker(task, step, prefix, stop_flag, fresh)
 
     def _run_worker(
